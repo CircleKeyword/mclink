@@ -39,6 +39,16 @@ export interface DownloadOptions {
   onProgress?: (bytesDone: number, bytesTotal: number) => void;
 }
 
+const activeAborts = new Set<AbortController>();
+
+/** 取消所有进行中的下载。窗口关闭/应用退出时调用，避免继续向已销毁的 webContents 推送进度。 */
+export function cancelAllDownloads(): void {
+  for (const controller of activeAborts) {
+    controller.abort(new Error('下载已取消'));
+  }
+  activeAborts.clear();
+}
+
 /** 下载到临时文件，校验 sha1 后原子替换目标文件；失败自动重试。
  *  注意：不能用 AbortSignal.timeout() 给整个响应设总超时——大文件（几十到几百 MB）
  *  在慢速网络上合法地需要好几分钟，总超时会中途掐断 body，导致 sha1 永远对不上。
@@ -52,6 +62,7 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
 
   for (let attempt = 1; attempt <= retries; attempt += 1) {
     const controller = new AbortController();
+    activeAborts.add(controller);
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
     const clearIdle = () => {
       if (idleTimer) {
@@ -67,17 +78,52 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
     };
     let out: ReturnType<typeof createWriteStream> | null = null;
     try {
-      if (existsSync(tmp)) unlinkSync(tmp);
+      // 断点续传：.part 已存在且没有超过预期大小时，从断点继续（用 Range 请求）
+      let startAt = 0;
+      if (existsSync(tmp)) {
+        const partSize = statSync(tmp).size;
+        if (options.size && partSize > options.size) {
+          unlinkSync(tmp); // 临时文件异常，重来
+        } else {
+          startAt = partSize;
+        }
+      }
+
+      // 上次其实已经下完但没来得及改名：直接校验
+      if (options.size && startAt === options.size) {
+        const actual = await fileSha1(tmp);
+        if (!options.sha1 || actual.toLowerCase() === options.sha1.toLowerCase()) {
+          if (existsSync(dest)) unlinkSync(dest);
+          renameSync(tmp, dest);
+          return;
+        }
+        unlinkSync(tmp); // 内容坏了，重来
+        startAt = 0;
+      }
+
       resetIdle();
-      const response = await fetch(url, { signal: controller.signal });
+      const headers: Record<string, string> = {};
+      if (startAt > 0) headers.Range = `bytes=${startAt}-`;
+      const response = await fetch(url, { signal: controller.signal, headers });
       if (!response.ok || !response.body) {
         throw new Error(`下载失败（HTTP ${response.status}）：${url}`);
       }
-      const total = Number(response.headers.get('content-length') ?? options.size ?? 0);
-      let done = 0;
+      if (response.status !== 206) {
+        startAt = 0; // 服务器忽略了 Range，从头写
+      }
+      let total = options.size ?? 0;
+      const contentRange = response.headers.get('content-range');
+      if (contentRange) {
+        const match = /\/(\d+)$/.exec(contentRange);
+        if (match) total = Number(match[1]);
+      } else {
+        total = startAt + Number(response.headers.get('content-length') ?? 0);
+      }
+
+      let done = startAt;
       const body = Readable.fromWeb(response.body as unknown as NodeWebReadableStream);
-      out = createWriteStream(tmp);
-      options.onProgress?.(0, total);
+      out = createWriteStream(tmp, { flags: startAt > 0 ? 'a' : 'w' });
+      options.onProgress?.(done, total);
       await new Promise<void>((resolve, reject) => {
         body.on('data', (chunk: Buffer) => {
           done += chunk.length;
@@ -91,8 +137,7 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
       });
       clearIdle();
       // 兜底：body 若被中间层"优雅"截断（没有触发 error），收到的字节数会少于预期。
-      // 此时 sha1 必然不匹配，先在这里明确报「下载不完整」并重试，错误信息更有指向性。
-      if (options.size && total > 0 && done !== total) {
+      if (total > 0 && done !== total) {
         throw new Error(`下载不完整（收到 ${done} / 应为 ${total} 字节）：${url}`);
       }
       if (options.sha1) {
@@ -108,7 +153,8 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
       lastError = error;
       clearIdle();
       out?.destroy();
-      if (existsSync(tmp)) {
+      // 保留 .part 供下次续传；只有校验失败（内容确定是坏的）才清掉
+      if (error instanceof Error && error.message.includes('sha1 不匹配') && existsSync(tmp)) {
         try {
           unlinkSync(tmp);
         } catch {
@@ -116,6 +162,8 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
         }
       }
       if (attempt < retries) await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+    } finally {
+      activeAborts.delete(controller);
     }
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));

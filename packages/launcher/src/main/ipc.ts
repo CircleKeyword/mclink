@@ -11,6 +11,7 @@ import { ServerApi } from './api.js';
 import { ensureAuthlibInjector } from './authlib.js';
 import { ensureInstallDir, loadAccount, loadSettings, saveAccount, saveSettings } from './config.js';
 import { detectAllJava, detectJava } from './java.js';
+import { cancelAllDownloads } from './download.js';
 import { launchGame } from './minecraft.js';
 import { authorizeLoopback } from './oauth.js';
 import { listLocalPacks, packDir, readLocalPack, syncPack } from './pack.js';
@@ -36,7 +37,9 @@ const runtime: Runtime = {
 let runningGamePid: number | null = null;
 
 function send(channel: string, payload: unknown): void {
-  runtime.window?.webContents.send(channel, payload);
+  const win = runtime.window;
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+  win.webContents.send(channel, payload);
 }
 
 function currentApi(): ServerApi | null {
@@ -97,6 +100,12 @@ async function applyForumCookie(): Promise<void> {
 
 export function bindWindow(window: BrowserWindow): void {
   runtime.window = window;
+  window.once('closed', () => {
+    // 窗口销毁后不能再向 webContents 发消息（否则主进程抛 TypeError: Object has been destroyed）
+    if (runtime.window === window) runtime.window = null;
+    // 关窗即取消进行中的下载，避免下载继续在后台跑并触发进度回调
+    cancelAllDownloads();
+  });
 }
 
 export function registerIpc(): void {
@@ -226,7 +235,10 @@ export function registerIpc(): void {
       send('launch:progress', { phase: 'exit', percent: 100, message: `游戏已退出（代码 ${code ?? 0}）` });
     });
 
-    if (runtime.settings.minimizeOnLaunch) runtime.window?.minimize();
+    if (runtime.settings.minimizeOnLaunch) {
+      const win = runtime.window;
+      if (win && !win.isDestroyed()) win.minimize();
+    }
     return { pid: game.pid };
   });
 

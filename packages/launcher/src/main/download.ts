@@ -53,12 +53,26 @@ export function cancelAllDownloads(): void {
  *  注意：不能用 AbortSignal.timeout() 给整个响应设总超时——大文件（几十到几百 MB）
  *  在慢速网络上合法地需要好几分钟，总超时会中途掐断 body，导致 sha1 永远对不上。
  *  这里改成「空闲超时」：只有连续 idleTimeoutMs 没有收到新数据才中止。 */
+/** 尽力删除临时文件：Windows 上文件可能仍被上一次的写流/杀软短暂占用，重试几次 */
+async function removeQuietly(file: string): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    try {
+      if (existsSync(file)) unlinkSync(file);
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
 export async function downloadFile(url: string, dest: string, options: DownloadOptions = {}): Promise<void> {
   const retries = options.retries ?? 3;
   ensureDir(path.dirname(dest));
   const tmp = `${dest}.part`;
   const idleMs = options.idleTimeoutMs ?? 90_000;
   let lastError: unknown = null;
+  /** 校验失败后为 true：下一次尝试必须丢掉 .part 从头下载，不能再续传坏内容 */
+  let forceClean = false;
 
   for (let attempt = 1; attempt <= retries; attempt += 1) {
     const controller = new AbortController();
@@ -80,10 +94,13 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
     try {
       // 断点续传：.part 已存在且没有超过预期大小时，从断点继续（用 Range 请求）
       let startAt = 0;
-      if (existsSync(tmp)) {
+      if (forceClean) {
+        // 上一次校验失败，残留内容确定是坏的：必须整文件重来，否则会一直续传坏前缀
+        await removeQuietly(tmp);
+      } else if (existsSync(tmp)) {
         const partSize = statSync(tmp).size;
         if (options.size && partSize > options.size) {
-          unlinkSync(tmp); // 临时文件异常，重来
+          await removeQuietly(tmp); // 临时文件异常，重来
         } else {
           startAt = partSize;
         }
@@ -97,8 +114,20 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
           renameSync(tmp, dest);
           return;
         }
-        unlinkSync(tmp); // 内容坏了，重来
+        await removeQuietly(tmp); // 内容坏了，重来
         startAt = 0;
+        forceClean = true;
+      }
+
+      // 发 Range 前再核对一次大小：若 .part 在统计后又被写大（上一次写流还在收尾），
+      // Range 起点与追加位置就对不上，会产生重复字节导致内容损坏。丢弃重下最稳。
+      if (startAt > 0) {
+        const nowSize = existsSync(tmp) ? statSync(tmp).size : 0;
+        if (nowSize !== startAt) {
+          await removeQuietly(tmp);
+          startAt = 0;
+          forceClean = true;
+        }
       }
 
       resetIdle();
@@ -164,13 +193,10 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
       lastError = error;
       clearIdle();
       out?.destroy();
-      // 保留 .part 供下次续传；只有校验失败（内容确定是坏的）才清掉
-      if (error instanceof Error && error.message.includes('sha1 不匹配') && existsSync(tmp)) {
-        try {
-          unlinkSync(tmp);
-        } catch {
-          /* ignore */
-        }
+      // 保留 .part 供下次续传；只有校验失败（内容确定是坏的）才清掉，且下次必须从头下
+      if (error instanceof Error && error.message.includes('sha1 不匹配')) {
+        await removeQuietly(tmp);
+        forceClean = true;
       }
       if (attempt < retries) await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
     } finally {

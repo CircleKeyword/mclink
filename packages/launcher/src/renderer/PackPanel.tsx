@@ -109,7 +109,16 @@ export function PackPanel(props: {
     }
   };
 
-  const percent = progress ? Math.round(((progress.current + (progress.bytesTotal > 0 ? progress.bytesDone / progress.bytesTotal : 0)) / Math.max(progress.total, 1)) * 100) : 0;
+  const percent = progress
+    ? Math.min(
+        100,
+        Math.round(
+          (progress.bytesTotal > 0
+            ? progress.bytesDone / progress.bytesTotal
+            : progress.current / Math.max(progress.total, 1)) * 100,
+        ),
+      )
+    : 0;
 
   return (
     <div className="mclink-side">

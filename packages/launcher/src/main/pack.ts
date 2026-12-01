@@ -7,6 +7,35 @@ import { downloadFile, ensureDir, matchesSha1 } from './download.js';
 
 const STATE_FILE = 'mclink-pack.json';
 
+/** 校验阶段并发数：小文件多，SHA-1 主要吃磁盘 IO */
+const VERIFY_CONCURRENCY = 12;
+/** 下载阶段并发数：跨境链路单连接易被丢包限速，多连接叠加能明显提速 */
+const DOWNLOAD_CONCURRENCY = 8;
+
+/** 简单的并发池：固定 worker 数量从队列里取任务 */
+async function runPool<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  let cursor = 0;
+  const size = Math.max(1, Math.min(limit, items.length));
+  const runners: Promise<void>[] = [];
+  for (let index = 0; index < size; index += 1) {
+    runners.push(
+      (async () => {
+        while (true) {
+          const current = cursor;
+          cursor += 1;
+          if (current >= items.length) return;
+          await worker(items[current], current);
+        }
+      })(),
+    );
+  }
+  await Promise.all(runners);
+}
+
 export interface SyncOptions {
   slug: string;
   version?: string;
@@ -72,60 +101,91 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
   const version = manifest.pack.version;
   ensureDir(target);
 
-  let downloaded = 0;
-  let index = 0;
+  const files = manifest.files;
   const expected = new Set<string>();
+  /** 校验后仍需下载的文件 */
+  const pending: PackManifest['files'][number][] = [];
 
-  for (const file of manifest.files) {
-    index += 1;
+  // 1) 并发校验：本地 sha1 命中就跳过，不一致或缺失的进下载队列
+  let verified = 0;
+  await runPool(files, VERIFY_CONCURRENCY, async (file) => {
     if (!isSafeRelativePath(file.path)) {
       throw new Error(`整合包包含不安全的路径：${file.path}`);
     }
-    expected.add(file.path.replace(/\\/g, '/'));
-    const localPath = path.join(target, file.path);
+    const relative = file.path.replace(/\\/g, '/');
+    expected.add(relative);
+    const ok = await matchesSha1(path.join(target, relative), file.sha1);
+    verified += 1;
+    if (!ok) pending.push(file);
     emit({
       phase: 'verify',
       slug,
       version,
-      current: index - 1,
-      total: manifest.files.length,
-      fileName: file.path,
+      current: verified,
+      total: files.length,
+      fileName: ok ? '' : relative,
       bytesDone: 0,
-      bytesTotal: file.size,
-      message: `校验 ${index}/${manifest.files.length}`,
+      bytesTotal: 0,
+      message: `校验 ${verified}/${files.length}${pending.length > 0 ? `（待下载 ${pending.length}）` : ''}`,
     });
-    const ok = await matchesSha1(localPath, file.sha1);
-    if (ok) continue;
+  });
 
+  // 2) 并发下载：总进度按字节数汇总
+  let downloaded = 0;
+  let finishedFiles = 0;
+  let finishedBytes = 0;
+  const totalBytes = pending.reduce((sum, file) => sum + Math.max(0, file.size), 0);
+  const activeBytes = new Map<string, number>();
+  const bytesSnapshot = () => finishedBytes + [...activeBytes.values()].reduce((sum, value) => sum + value, 0);
+
+  await runPool(pending, DOWNLOAD_CONCURRENCY, async (file) => {
+    const relative = file.path.replace(/\\/g, '/');
+    const localPath = path.join(target, relative);
+    emit({
+      phase: 'download',
+      slug,
+      version,
+      current: finishedFiles,
+      total: pending.length,
+      fileName: relative,
+      bytesDone: bytesSnapshot(),
+      bytesTotal: totalBytes,
+      message: `下载 ${finishedFiles}/${pending.length}`,
+    });
+    await downloadFile(api.absolute(file.url), localPath, {
+      sha1: file.sha1,
+      size: file.size,
+      onProgress: (done) => {
+        activeBytes.set(relative, done);
+        emit({
+          phase: 'download',
+          slug,
+          version,
+          current: finishedFiles,
+          total: pending.length,
+          fileName: relative,
+          bytesDone: bytesSnapshot(),
+          bytesTotal: totalBytes,
+          message: `下载 ${finishedFiles}/${pending.length}`,
+        });
+      },
+    });
+    activeBytes.delete(relative);
+    finishedBytes += Math.max(0, file.size);
+    finishedFiles += 1;
     downloaded += 1;
     emit({
       phase: 'download',
       slug,
       version,
-      current: index - 1,
-      total: manifest.files.length,
-      fileName: file.path,
-      bytesDone: 0,
-      bytesTotal: file.size,
-      message: `下载 ${index}/${manifest.files.length}`,
+      current: finishedFiles,
+      total: pending.length,
+      fileName: relative,
+      bytesDone: bytesSnapshot(),
+      bytesTotal: totalBytes,
+      message: `下载 ${finishedFiles}/${pending.length}`,
     });
-    await downloadFile(api.absolute(file.url), localPath, {
-      sha1: file.sha1,
-      size: file.size,
-      onProgress: (done, total) =>
-        emit({
-          phase: 'download',
-          slug,
-          version,
-          current: index - 1,
-          total: manifest.files.length,
-          fileName: file.path,
-          bytesDone: done,
-          bytesTotal: total || file.size,
-          message: `下载 ${index}/${manifest.files.length}`,
-        }),
-    });
-  }
+  });
 
   emit({
     phase: 'cleanup',

@@ -1,6 +1,6 @@
 {
   "name": "@mclink/launcher",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "MCLink 客户端启动器：左侧论坛、右侧整合包、一键进入服务器",
   "author": "MCLink contributors <noreply@mclink.io>",

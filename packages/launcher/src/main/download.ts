@@ -124,15 +124,26 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
       const body = Readable.fromWeb(response.body as unknown as NodeWebReadableStream);
       out = createWriteStream(tmp, { flags: startAt > 0 ? 'a' : 'w' });
       options.onProgress?.(done, total);
+      // 并发下载时每个 chunk 都上报会把 IPC 打爆，节流到 100ms 一次
+      let lastEmit = 0;
+      const emitProgress = (force = false) => {
+        const now = Date.now();
+        if (!force && now - lastEmit < 100) return;
+        lastEmit = now;
+        options.onProgress?.(done, total);
+      };
       await new Promise<void>((resolve, reject) => {
         body.on('data', (chunk: Buffer) => {
           done += chunk.length;
           resetIdle();
-          options.onProgress?.(done, total);
+          emitProgress();
         });
         body.on('error', reject);
         out?.on('error', reject);
-        out?.on('finish', () => resolve());
+        out?.on('finish', () => {
+          emitProgress(true);
+          resolve();
+        });
         body.pipe(out!);
       });
       clearIdle();

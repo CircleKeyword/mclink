@@ -67,7 +67,8 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "signAndEditExecutable": false
     },
     "linux": {
       "target": [

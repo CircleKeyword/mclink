@@ -75,7 +75,6 @@ jobs:
         with:
           name: launcher-linux
           path: |
-            packages/launcher/release/*.AppImage
             packages/launcher/release/*.deb
           if-no-files-found: error
 

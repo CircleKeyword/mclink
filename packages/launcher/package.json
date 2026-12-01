@@ -1,6 +1,6 @@
 {
   "name": "@mclink/launcher",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "MCLink 客户端启动器：左侧论坛、右侧整合包、一键进入服务器",
   "author": "MCLink contributors <noreply@mclink.io>",
@@ -60,23 +60,16 @@
           "arch": [
             "x64"
           ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
         }
       ],
       "signAndEditExecutable": false
     },
     "linux": {
       "target": [
-        "AppImage",
         "deb"
       ],
       "category": "Game",
-      "maintainer": "MCLink contributors <noreply@mclink.io>"
+      "maintainer": "MCLink contributors <w369869659@outlook.com>"
     },
     "nsis": {
       "oneClick": false,

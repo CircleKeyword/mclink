@@ -94,6 +94,51 @@ function safeJson(text: string): unknown {
   }
 }
 
+export interface UploadProgress {
+  /** 已发送字节 */
+  loaded: number;
+  /** 总字节（浏览器已知时） */
+  total: number;
+  /** 请求体已全部发出，正在等待服务器响应（解压/校验阶段） */
+  waiting: boolean;
+}
+
+/**
+ * 带上传进度的 FormData 提交。
+ * fetch 没有上传进度事件，这里用 XMLHttpRequest 的 upload.onprogress 实现。
+ */
+export function requestUpload<T>(path: string, form: FormData, onProgress?: (progress: UploadProgress) => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', path);
+    xhr.withCredentials = true;
+    const token = getToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.({ loaded: event.loaded, total: event.total, waiting: false });
+    };
+    xhr.upload.onload = () => {
+      onProgress?.({ loaded: 1, total: 1, waiting: true });
+    };
+
+    xhr.onload = () => {
+      const text = xhr.responseText;
+      const payload = text ? safeJson(text) : null;
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(payload as T);
+        return;
+      }
+      const code = (payload as { error?: string } | null)?.error ?? `http_${xhr.status}`;
+      const message = (payload as { message?: string } | null)?.message ?? `请求失败（${xhr.status}）`;
+      reject(new ApiError(xhr.status, code, message));
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'network_error', '网络错误，上传中断'));
+    xhr.onabort = () => reject(new ApiError(0, 'aborted', '上传已取消'));
+    xhr.send(form);
+  });
+}
+
 /* -------------------------------- 公共配置 -------------------------------- */
 
 export const api = {
@@ -192,9 +237,10 @@ export const api = {
     request<{ user: AdminUser }>(`/api/admin/users/${id}`, { method: 'PATCH', body: patch }),
   adminDeleteUser: (id: number) => request<{ ok: boolean }>(`/api/admin/users/${id}`, { method: 'DELETE' }),
   adminPacks: () => request<{ items: PackDetail[] }>('/api/admin/packs'),
-  adminCreatePack: (form: FormData) => request<{ pack: PackSummary; version: unknown }>('/api/admin/packs', { form }),
-  adminAddVersion: (slug: string, form: FormData) =>
-    request<{ version: unknown }>(`/api/admin/packs/${encodeURIComponent(slug)}/versions`, { form }),
+  adminCreatePack: (form: FormData, onProgress?: (progress: UploadProgress) => void) =>
+    requestUpload<{ pack: PackSummary; version: unknown }>('/api/admin/packs', form, onProgress),
+  adminAddVersion: (slug: string, form: FormData, onProgress?: (progress: UploadProgress) => void) =>
+    requestUpload<{ version: unknown }>(`/api/admin/packs/${encodeURIComponent(slug)}/versions`, form, onProgress),
   adminUpdatePack: (slug: string, patch: Record<string, unknown>) =>
     request<{ pack: PackSummary }>(`/api/admin/packs/${encodeURIComponent(slug)}`, { method: 'PATCH', body: patch }),
   adminDeletePack: (slug: string) =>

@@ -18,6 +18,7 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
+  Progress,
   Row,
   Select,
   Space,
@@ -55,10 +56,18 @@ export default function AdminPacks() {
   const [creating, setCreating] = useState(false);
   const [createFile, setCreateFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ loaded: number; total: number; waiting: boolean } | null>(null);
   const [form] = Form.useForm<CreateForm>();
   const [versionTarget, setVersionTarget] = useState<PackDetail | null>(null);
   const [versionFile, setVersionFile] = useState<File | null>(null);
   const [versionForm] = Form.useForm<{ version: string; notes: string; publish: boolean; makeLatest: boolean }>();
+
+  const uploadPercent = (): number => {
+    if (!progress) return 0;
+    if (progress.waiting) return 100;
+    if (!progress.total) return 0;
+    return Math.min(100, Math.round((progress.loaded / progress.total) * 100));
+  };
 
   const submitCreate = async () => {
     const values = await form.validateFields();
@@ -67,6 +76,7 @@ export default function AdminPacks() {
       return;
     }
     setBusy(true);
+    setProgress(null);
     try {
       const data = new FormData();
       data.set('slug', values.slug.trim());
@@ -81,7 +91,7 @@ export default function AdminPacks() {
       data.set('publish', String(values.publish));
       data.set('makeLatest', String(values.makeLatest));
       data.set('file', createFile);
-      await api.adminCreatePack(data);
+      await api.adminCreatePack(data, setProgress);
       message.success('整合包已创建');
       setCreating(false);
       setCreateFile(null);
@@ -91,6 +101,7 @@ export default function AdminPacks() {
       message.error(error instanceof ApiError ? error.message : '上传失败');
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -102,6 +113,7 @@ export default function AdminPacks() {
       return;
     }
     setBusy(true);
+    setProgress(null);
     try {
       const data = new FormData();
       data.set('version', values.version.trim());
@@ -109,7 +121,7 @@ export default function AdminPacks() {
       data.set('publish', String(values.publish));
       data.set('makeLatest', String(values.makeLatest));
       data.set('file', versionFile);
-      await api.adminAddVersion(versionTarget.slug, data);
+      await api.adminAddVersion(versionTarget.slug, data, setProgress);
       message.success('新版本已上传');
       setVersionTarget(null);
       setVersionFile(null);
@@ -119,6 +131,7 @@ export default function AdminPacks() {
       message.error(error instanceof ApiError ? error.message : '上传失败');
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -416,6 +429,22 @@ export default function AdminPacks() {
               <p className="ant-upload-hint">建议压缩包根目录直接是 mods/、config/ 等目录</p>
             </Upload.Dragger>
           </Form.Item>
+          {busy ? (
+            <div style={{ marginBottom: 8 }}>
+              <Progress
+                percent={uploadPercent()}
+                status={progress?.waiting ? 'active' : 'normal'}
+                size="small"
+              />
+              <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
+                {progress?.waiting
+                  ? '文件已发送完毕，服务器正在解压并计算文件指纹…'
+                  : progress && progress.total > 0
+                    ? `正在上传 ${formatBytes(progress.loaded)} / ${formatBytes(progress.total)}`
+                    : '正在上传…'}
+              </Paragraph>
+            </div>
+          ) : null}
         </Form>
       </Modal>
 
@@ -457,6 +486,22 @@ export default function AdminPacks() {
               <Button icon={<RocketOutlined />}>选择 zip 文件</Button>
             </Upload>
           </Form.Item>
+          {busy ? (
+            <div style={{ marginBottom: 8 }}>
+              <Progress
+                percent={uploadPercent()}
+                status={progress?.waiting ? 'active' : 'normal'}
+                size="small"
+              />
+              <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
+                {progress?.waiting
+                  ? '文件已发送完毕，服务器正在解压并计算文件指纹…'
+                  : progress && progress.total > 0
+                    ? `正在上传 ${formatBytes(progress.loaded)} / ${formatBytes(progress.total)}`
+                    : '正在上传…'}
+              </Paragraph>
+            </div>
+          ) : null}
           <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
             上传后启动器的「检查更新」会在下次启动时自动比对文件指纹，只下载有变化的文件。
           </Paragraph>

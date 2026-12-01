@@ -193,6 +193,17 @@ export function getManifest(slug: string, version: string | null): PackManifest 
 
 const IGNORED_TOP_LEVEL = new Set(['__MACOSX']);
 const IGNORED_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+// 语义顶层目录：这些本来就是整合包根目录下的标准结构，
+// 打 zip 时如果只压了 mods/ 文件夹，不能被当成"整包套壳"剥掉
+const SEMANTIC_TOP_LEVEL = new Set([
+  'mods',
+  'config',
+  'resourcepacks',
+  'shaderpacks',
+  'saves',
+  'data',
+  'defaultconfigs',
+]);
 
 export interface CreateVersionInput {
   packId: number;
@@ -231,10 +242,12 @@ export function createVersionFromZip(input: CreateVersionInput): PackVersionInfo
     for (const name of names) {
       if (!isSafeRelativePath(name)) throw badRequest(`压缩包内包含不安全路径：${name}`);
     }
-    // 统一剥掉唯一的顶层目录（最常见的“整个文件夹打包”情况）
+    // 统一剥掉唯一的顶层目录（最常见的“整个文件夹打包”情况）；
+    // 但 mods/、config/ 这类语义目录本身就是整合包结构，不能剥
     const firstSegments = new Set(names.map((name) => name.split('/')[0]));
-    const stripPrefix = firstSegments.size === 1 && names.some((name) => name.includes('/'))
-      ? [...firstSegments][0] ?? ''
+    const onlyTop = [...firstSegments][0] ?? '';
+    const stripPrefix = firstSegments.size === 1 && names.some((name) => name.includes('/')) && !SEMANTIC_TOP_LEVEL.has(onlyTop)
+      ? onlyTop
       : '';
 
     let total = 0;

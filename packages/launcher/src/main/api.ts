@@ -19,18 +19,36 @@ export class ServerApi {
     if (!headers.has('accept')) headers.set('accept', 'application/json');
     if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
     if (token) headers.set('authorization', `Bearer ${token}`);
-    const response = await fetch(`${this.baseUrl}${pathname}`, {
-      ...init,
-      headers,
-      signal: AbortSignal.timeout(20_000),
-    });
-    const text = await response.text();
-    const data = text.length > 0 ? (JSON.parse(text) as unknown) : null;
-    if (!response.ok) {
-      const record = (data ?? {}) as { message?: string; error?: string };
-      throw new Error(record.message ?? record.error ?? `请求失败（HTTP ${response.status}）`);
+
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        // 跨境链路上 20 秒总超时太紧，抖动时会把正常请求判死；放宽到 60 秒并对网络层错误重试
+        const response = await fetch(`${this.baseUrl}${pathname}`, {
+          ...init,
+          headers,
+          signal: AbortSignal.timeout(60_000),
+        });
+        const text = await response.text();
+        const data = text.length > 0 ? (JSON.parse(text) as unknown) : null;
+        if (!response.ok) {
+          const record = (data ?? {}) as { message?: string; error?: string };
+          throw new Error(record.message ?? record.error ?? `请求失败（HTTP ${response.status}）`);
+        }
+        return data as T;
+      } catch (error) {
+        lastError = error;
+        const message = error instanceof Error ? error.message : String(error);
+        const name = error instanceof Error ? error.name : '';
+        // 只重试网络层失败（超时、断流、DNS），服务端明确的 4xx/5xx 直接抛出
+        const transportIssue =
+          error instanceof TypeError ||
+          /timeout|aborted|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|socket/i.test(`${message} ${name}`);
+        if (!transportIssue || attempt >= 3) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 800 * attempt));
+      }
     }
-    return data as T;
+    throw lastError instanceof Error ? lastError : new Error('网络请求失败');
   }
 
   getPublicConfig(): Promise<PublicConfig> {

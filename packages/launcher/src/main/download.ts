@@ -207,7 +207,7 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
 }
 
 export async function readJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`请求失败（HTTP ${response.status}）：${url}`);
   return (await response.json()) as T;
 }

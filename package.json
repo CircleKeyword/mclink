@@ -1,0 +1,25 @@
+{
+  "name": "mclink",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCLink — Minecraft 服务器启动器、论坛、第三方认证与整合包分发一体化平台",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "pnpm --filter @mclink/shared build && pnpm --filter @mclink/server build && pnpm --filter @mclink/web build",
+    "build:launcher": "pnpm --filter @mclink/shared build && pnpm --filter @mclink/launcher build",
+    "dev:server": "pnpm --filter @mclink/shared build && pnpm --filter @mclink/server dev",
+    "dev:web": "pnpm --filter @mclink/web dev",
+    "dev:launcher": "pnpm --filter @mclink/launcher dev",
+    "start": "node packages/server/dist/index.js",
+    "setup": "node packages/server/dist/cli.js setup",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @mclink/server test",
+    "clean": "pnpm -r clean"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

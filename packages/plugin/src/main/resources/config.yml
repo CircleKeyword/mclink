@@ -1,0 +1,39 @@
+# MCLink 注册闸门
+#
+# 这个插件只做一件事：玩家进服时问一下 MCLink 账号服务「这个名字注册过吗」，
+# 没注册就踢出并告诉他去哪儿注册。真正的身份认证由 authlib-injector 完成
+# （server.properties: online-mode=true，启动参数加 -javaagent），详见文档。
+
+# 你的 MCLink 站点地址（和启动器里填的是同一个）
+api-url: 'http://127.0.0.1:8787'
+
+# 服务器密钥：管理面板 → 部署与接入 → 服务器密钥
+server-key: ''
+
+# 请求超时（毫秒）
+timeout-ms: 5000
+
+# 已注册玩家的结果缓存秒数，避免每次进服都打一次接口
+cache-seconds: 300
+
+# 认证服务连不上时是否放行
+# false（默认）= 拒绝进入，防止绕过校验；true = 放行，适合只做提示的场景
+fail-open: false
+
+# 站点名占位，{site} 会优先替换成站点公开地址
+service-name: '本站'
+
+# 未注册玩家的踢出提示。支持 & 颜色码与占位符：
+#   {site}     站点公开地址
+#   {launcher} 启动器名称
+#   {player}   玩家角色名
+#   {service}  上面的 service-name
+kick-message:
+  - '&c你需要先注册账号才能进入本服务器'
+  - ''
+  - '&7注册步骤：'
+  - '&f1. &7打开 &b{site}&7 注册账号'
+  - '&f2. &7或在 &b{launcher}&7 里用「打开浏览器登录」完成注册'
+  - '&f3. &7注册成功后重启游戏再进服'
+  - ''
+  - '&8你的角色名：&f{player}'

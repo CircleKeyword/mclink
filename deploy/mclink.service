@@ -1,0 +1,29 @@
+[Unit]
+Description=MCLink server
+Documentation=https://github.com/mclink/mclink
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 改成实际安装路径
+WorkingDirectory=/opt/mclink
+Environment=NODE_ENV=production
+Environment=MCLINK_DATA_DIR=/opt/mclink/data
+Environment=MCLINK_PORT=8787
+ExecStart=/usr/bin/node /opt/mclink/packages/server/dist/index.js
+Restart=always
+RestartSec=5
+
+# 降低权限（先把 /opt/mclink 交给该用户：chown -R mclink:mclink /opt/mclink）
+# User=mclink
+# Group=mclink
+
+# 基本加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/mclink/data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,44 @@
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 构建产物
+dist/
+out/
+release/
+build/
+*.tsbuildinfo
+.tsc.log
+
+# 运行数据（服务器配置、数据库、整合包文件、上传临时文件）
+data/
+data-*/
+packages/server/data/
+.tmp/
+
+# 部署临时工作目录（含 setup.json 明文密码、源码打包快照）
+.deploy/
+
+# 启动器本地实例与运行环境
+instances/
+runtime/
+logs/
+*.log
+
+# 环境变量
+.env
+.env.*
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Java 插件构建产物
+packages/plugin/target/
+packages/plugin/.gradle/
+packages/plugin/build/
+plugin/target/
+plugin/.gradle/
+plugin/build/

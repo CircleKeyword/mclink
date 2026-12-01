@@ -1,0 +1,10 @@
+packages:
+  - packages/*
+
+# pnpm 11 起，构建脚本需要显式允许（取代旧的 onlyBuiltDependencies）
+allowBuilds:
+  electron: true
+  esbuild: true
+
+autoInstallPeers: true
+strictPeerDependencies: false

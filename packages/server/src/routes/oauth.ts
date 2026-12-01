@@ -1,0 +1,126 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { DEFAULT_LAUNCHER_ID, type OAuthTokenResponse } from '@mclink/shared';
+import { getConfig } from '../config.js';
+import { badRequest, unauthorized } from '../lib/errors.js';
+import { createSession, findUserById, toPublicUser } from '../services/users.js';
+import { optionalAuth } from '../lib/auth.js';
+import {
+  assertScope,
+  createAuthorizationCode,
+  exchangeAuthorizationCode,
+  getClient,
+  validateRedirect,
+} from '../services/oauth.js';
+import { audit } from '../services/audit.js';
+
+interface AuthorizeQuery {
+  client_id?: string;
+  redirect_uri?: string;
+  response_type?: string;
+  scope?: string;
+  state?: string;
+  code_challenge?: string;
+  code_challenge_method?: string;
+}
+
+interface TokenBody {
+  grant_type?: string;
+  code?: string;
+  redirect_uri?: string;
+  client_id?: string;
+  code_verifier?: string;
+}
+
+const oauthRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/api/oauth/info', async (request) => {
+    const config = getConfig();
+    const base = config.site.publicUrl;
+    return {
+      issuer: base,
+      client_id: DEFAULT_LAUNCHER_ID,
+      authorization_endpoint: `${base}/api/oauth/authorize`,
+      token_endpoint: `${base}/api/oauth/token`,
+      scopes_supported: ['openid', 'profile', 'mc', 'forum'],
+      response_types_supported: ['code'],
+      code_challenge_methods_supported: ['S256', 'plain'],
+    };
+  });
+
+  app.get('/api/oauth/authorize', async (request, reply) => {
+    const query = (request.query ?? {}) as AuthorizeQuery;
+    const user = optionalAuth(request);
+    if (!user) {
+      const accept = typeof request.headers.accept === 'string' ? request.headers.accept : '';
+      if (accept.includes('text/html')) {
+        // 浏览器直接打开授权页：跳到登录页，登录后再回到授权
+        const next = request.url.replace(/^\/+/, '/');
+        return reply.code(302).header('location', `/login?next=${encodeURIComponent(next)}`).send();
+      }
+      return reply.code(401).send({
+        error: 'login_required',
+        message: '请先登录后再授权启动器',
+      });
+    }
+
+    const clientId = query.client_id || DEFAULT_LAUNCHER_ID;
+    const client = getClient(clientId);
+    const redirectUri = query.redirect_uri ?? '';
+    if (!redirectUri) throw badRequest('缺少 redirect_uri');
+    validateRedirect(client, redirectUri);
+
+    if ((query.response_type ?? 'code') !== 'code') {
+      throw badRequest('仅支持 response_type=code');
+    }
+
+    const scope = assertScope(query.scope ?? 'openid profile mc forum').join(' ');
+    const code = createAuthorizationCode({
+      clientId,
+      userId: user.id,
+      redirectUri,
+      scope,
+      codeChallenge: query.code_challenge,
+      codeChallengeMethod: query.code_challenge_method,
+    });
+    audit(user.id, 'oauth.authorize', `client:${clientId}`);
+
+    const target = new URL(redirectUri);
+    target.searchParams.set('code', code);
+    if (query.state) target.searchParams.set('state', query.state);
+    return reply.code(302).header('location', target.toString()).send();
+  });
+
+  app.post('/api/oauth/token', async (request, reply): Promise<OAuthTokenResponse> => {
+    const body = (request.body ?? {}) as TokenBody;
+    if ((body.grant_type ?? 'authorization_code') !== 'authorization_code') {
+      return reply.code(400).send({
+        error: 'unsupported_grant_type',
+        message: '仅支持 authorization_code',
+      });
+    }
+    if (!body.code) throw badRequest('缺少 code');
+
+    const result = exchangeAuthorizationCode({
+      clientId: body.client_id || DEFAULT_LAUNCHER_ID,
+      code: body.code,
+      redirectUri: body.redirect_uri ?? '',
+      codeVerifier: body.code_verifier,
+    });
+
+    const user = findUserById(result.userId);
+    if (!user) throw unauthorized('账号不存在');
+
+    const ttlSeconds = 7 * 24 * 3600;
+    const session = createSession(user.id, { kind: 'oauth', client: body.client_id, ip: request.ip, ttlSeconds });
+    audit(user.id, 'oauth.token', `client:${body.client_id ?? DEFAULT_LAUNCHER_ID}`);
+
+    return {
+      access_token: session.token,
+      token_type: 'Bearer',
+      expires_in: ttlSeconds,
+      scope: result.scope,
+      user: toPublicUser(user),
+    };
+  });
+};
+
+export default oauthRoutes;

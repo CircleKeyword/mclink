@@ -1,0 +1,16 @@
+name: MCLink
+version: '${project.version}'
+main: io.mclink.plugin.MCLinkPlugin
+api-version: '1.20'
+author: MCLink contributors
+description: 未注册玩家进服提示 + 注册闸门（配合 MCLink 账号服务与 authlib-injector）
+website: https://github.com/mclink/mclink
+commands:
+  mclink:
+    description: MCLink 插件管理命令
+    usage: /mclink <reload|check 玩家名>
+    permission: mclink.admin
+permissions:
+  mclink.admin:
+    description: 允许重新加载配置与查询注册状态
+    default: op

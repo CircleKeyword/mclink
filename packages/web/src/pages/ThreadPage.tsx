@@ -1,0 +1,298 @@
+import {
+  ArrowLeftOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  LockOutlined,
+  PushpinOutlined,
+  UnlockOutlined,
+} from '@ant-design/icons';
+import {
+  App as AntApp,
+  Avatar,
+  Button,
+  Card,
+  Divider,
+  Empty,
+  Input,
+  Pagination,
+  Popconfirm,
+  Space,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd';
+import { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import type { ForumPost } from '@mclink/shared';
+import { api, ApiError } from '../api';
+import { useAsync } from '../hooks';
+import { useSession } from '../session';
+import { relativeTime } from '../theme';
+import { MarkdownView } from '../components/MarkdownView';
+
+const { Title, Text, Paragraph } = Typography;
+
+export default function ThreadPage() {
+  const { id } = useParams<{ id: string }>();
+  const threadId = Number(id);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const page = Number(searchParams.get('page') ?? '1') || 1;
+  const navigate = useNavigate();
+  const { message } = AntApp.useApp();
+  const { user, isStaff, isAdmin } = useSession();
+
+  const detail = useAsync(() => api.thread(threadId, page), [threadId, page]);
+  const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
+  const [editing, setEditing] = useState<{ id: number; content: string } | null>(null);
+
+  if (!Number.isFinite(threadId)) {
+    return <Empty description="帖子不存在" />;
+  }
+
+  const thread = detail.data?.thread;
+  const posts = detail.data?.posts ?? [];
+
+  const sendReply = async () => {
+    if (!reply.trim()) {
+      message.warning('回复内容不能为空');
+      return;
+    }
+    setSending(true);
+    try {
+      await api.createPost(threadId, reply.trim());
+      setReply('');
+      message.success('回复成功');
+      detail.reload();
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '回复失败');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    try {
+      await api.updatePost(editing.id, editing.content.trim());
+      setEditing(null);
+      message.success('已保存修改');
+      detail.reload();
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '保存失败');
+    }
+  };
+
+  const removePost = async (postId: number) => {
+    try {
+      await api.deletePost(postId);
+      message.success('已删除');
+      detail.reload();
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '删除失败');
+    }
+  };
+
+  const toggleFlag = async (flag: 'pinned' | 'locked', value: boolean) => {
+    try {
+      await api.updateThread(threadId, { [flag]: value });
+      message.success('已更新帖子状态');
+      detail.reload();
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '操作失败');
+    }
+  };
+
+  const deleteThread = async () => {
+    try {
+      await api.deleteThread(threadId);
+      message.success('帖子已删除');
+      navigate('/forum');
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '删除失败');
+    }
+  };
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Space>
+        <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/forum')}>
+          返回论坛
+        </Button>
+      </Space>
+
+      <Card
+        loading={detail.loading && !thread}
+        title={
+          thread ? (
+            <Space direction="vertical" size={4}>
+              <Space size={6} wrap>
+                {thread.pinned ? <Tag color="volcano">置顶</Tag> : null}
+                {thread.locked ? <Tag>已锁定</Tag> : null}
+                <Tag color="blue">{thread.categoryName}</Tag>
+              </Space>
+              <Title level={4} style={{ margin: 0 }}>
+                {thread.title}
+              </Title>
+              <Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
+                {thread.author.mcName} 发表于 {new Date(thread.createdAt).toLocaleString('zh-CN')} · {thread.viewCount} 次浏览
+              </Text>
+            </Space>
+          ) : (
+            '帖子'
+          )
+        }
+        extra={
+          isStaff && thread ? (
+            <Space wrap>
+              <Tooltip title={thread.pinned ? '取消置顶' : '置顶'}>
+                <Button
+                  size="small"
+                  icon={<PushpinOutlined />}
+                  onClick={() => void toggleFlag('pinned', !thread.pinned)}
+                >
+                  {thread.pinned ? '取消置顶' : '置顶'}
+                </Button>
+              </Tooltip>
+              <Tooltip title={thread.locked ? '解锁' : '锁定'}>
+                <Button
+                  size="small"
+                  icon={thread.locked ? <UnlockOutlined /> : <LockOutlined />}
+                  onClick={() => void toggleFlag('locked', !thread.locked)}
+                >
+                  {thread.locked ? '解锁' : '锁定'}
+                </Button>
+              </Tooltip>
+              {isAdmin ? (
+                <Popconfirm title="确定删除这个帖子？" onConfirm={() => void deleteThread()}>
+                  <Button size="small" danger icon={<DeleteOutlined />}>
+                    删除
+                  </Button>
+                </Popconfirm>
+              ) : null}
+            </Space>
+          ) : null
+        }
+      >
+        {thread ? (
+          <>
+            {posts.map((post) => (
+              <div key={post.id} style={{ padding: '14px 0', borderTop: post.floor === 1 ? 'none' : '1px solid #f0f0f0' }}>
+                <Space align="start" size={12} style={{ width: '100%' }}>
+                  <Avatar style={{ background: post.author.avatarColor, flexShrink: 0 }}>
+                    {post.author.mcName.slice(0, 1).toUpperCase()}
+                  </Avatar>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Space size={8} wrap style={{ marginBottom: 6 }}>
+                      <Text strong>{post.author.mcName}</Text>
+                      {post.author.role === 'admin' ? <Tag color="red">管理员</Tag> : null}
+                      {post.author.role === 'moderator' ? <Tag color="gold">版主</Tag> : null}
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        #{post.floor} · {relativeTime(post.createdAt)}
+                        {post.updatedAt !== post.createdAt ? '（已编辑）' : ''}
+                      </Text>
+                    </Space>
+
+                    {editing?.id === post.id ? (
+                      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                        <Input.TextArea
+                          rows={5}
+                          value={editing.content}
+                          onChange={(event) => setEditing({ id: post.id, content: event.target.value })}
+                        />
+                        <Space>
+                          <Button type="primary" size="small" onClick={() => void saveEdit()}>
+                            保存
+                          </Button>
+                          <Button size="small" onClick={() => setEditing(null)}>
+                            取消
+                          </Button>
+                        </Space>
+                      </Space>
+                    ) : (
+                      <>
+                        {post.deleted ? (
+                          <Paragraph type="secondary" italic>
+                            该楼层已被删除
+                          </Paragraph>
+                        ) : (
+                          <MarkdownView content={post.content} />
+                        )}
+                        {user && !post.deleted && (post.author.id === user.id || isStaff) ? (
+                          <Space size={4} style={{ marginTop: 8 }}>
+                            {post.author.id === user.id ? (
+                              <Button
+                                type="link"
+                                size="small"
+                                icon={<EditOutlined />}
+                                onClick={() => setEditing({ id: post.id, content: post.content })}
+                              >
+                                编辑
+                              </Button>
+                            ) : null}
+                            <Popconfirm title="删除这个楼层？" onConfirm={() => void removePost(post.id)}>
+                              <Button type="link" size="small" danger icon={<DeleteOutlined />}>
+                                删除
+                              </Button>
+                            </Popconfirm>
+                          </Space>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                </Space>
+              </div>
+            ))}
+
+            <Divider style={{ margin: '8px 0 16px' }} />
+
+            {user ? (
+              thread.locked ? (
+                <Text type="secondary">该帖子已锁定，无法回复。</Text>
+              ) : (
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                  <Text strong>发表回复</Text>
+                  <Input.TextArea
+                    rows={4}
+                    value={reply}
+                    onChange={(event) => setReply(event.target.value)}
+                    placeholder="支持 Markdown：**加粗**、`代码`、[链接](https://example.com)"
+                  />
+                  <Space>
+                    <Button type="primary" loading={sending} onClick={() => void sendReply()}>
+                      发布回复
+                    </Button>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      当前角色名：{user.mcName}
+                    </Text>
+                  </Space>
+                </Space>
+              )
+            ) : (
+              <Space>
+                <Text type="secondary">登录后可以回复这个帖子。</Text>
+                <Link to="/login">
+                  <Button size="small">去登录</Button>
+                </Link>
+              </Space>
+            )}
+
+            {(detail.data?.pageCount ?? 1) > 1 ? (
+              <div style={{ display: 'flex', justifyContent: 'center', marginTop: 18 }}>
+                <Pagination
+                  current={page}
+                  pageSize={15}
+                  total={(detail.data?.pageCount ?? 1) * 15}
+                  showSizeChanger={false}
+                  onChange={(next) => setSearchParams(next > 1 ? { page: String(next) } : {})}
+                />
+              </div>
+            ) : null}
+          </>
+        ) : detail.error ? (
+          <Empty description={(detail.error as Error).message} />
+        ) : null}
+      </Card>
+    </Space>
+  );
+}

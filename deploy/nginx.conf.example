@@ -1,0 +1,65 @@
+# MCLink 反向代理示例（nginx）
+#
+# 1. 把 server_name 改成你的域名
+# 2. 用 certbot 申请证书：certbot --nginx -d mc.example.com
+# 3. 站点的「站点公开地址」必须和这里一致（https://mc.example.com）
+#
+# 关键点：整合包文件可能很大，必须放开 client_max_body_size；
+# 上传大整合包时如果走 Cloudflare，记得用「直接连接」或提高上传限制。
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name mc.example.com;
+
+    # certbot 会改写这一段
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name mc.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/mc.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/mc.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # 整合包上传：按需调大
+    client_max_body_size 8g;
+    client_body_timeout 600s;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade           $http_upgrade;
+    proxy_set_header Connection        $connection_upgrade;
+    proxy_read_timeout 600s;
+    proxy_send_timeout 600s;
+
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+    }
+
+    # 整合包文件是静态的，可以让 nginx 直接发
+    # 注意：如果你启用了这段，就不要让 /packs/ 走 proxy_pass
+    # location /packs/ {
+    #     alias /opt/mclink/data/packs/;
+    #     add_header Cache-Control "public, max-age=3600";
+    #     add_header X-Content-Type-Options nosniff;
+    # }
+}

@@ -1,0 +1,143 @@
+import { Avatar, Dropdown, Layout, Menu, Space, Typography, Button, Tag } from 'antd';
+import {
+  AppstoreOutlined,
+  CommentOutlined,
+  DashboardOutlined,
+  DownloadOutlined,
+  HomeOutlined,
+  LoginOutlined,
+  LogoutOutlined,
+  SettingOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useSession } from '../session';
+import { brandText } from '../theme';
+
+const { Header, Content, Footer } = Layout;
+
+export function AppShell() {
+  const { config, user, isAdmin, signOut } = useSession();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const items = [
+    { key: '/', icon: <HomeOutlined />, label: <Link to="/">首页</Link> },
+    { key: '/forum', icon: <CommentOutlined />, label: <Link to="/forum">论坛</Link> },
+    { key: '/packs', icon: <AppstoreOutlined />, label: <Link to="/packs">整合包</Link> },
+    ...(isAdmin ? [{ key: '/admin', icon: <DashboardOutlined />, label: <Link to="/admin">管理</Link> }] : []),
+  ];
+
+  const selected = items
+    .filter((item) => item.key !== '/' && location.pathname.startsWith(item.key))
+    .map((item) => item.key);
+  if (selected.length === 0) selected.push('/');
+
+  return (
+    <Layout style={{ minHeight: '100vh' }}>
+      <Header
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 24,
+          position: 'sticky',
+          top: 0,
+          zIndex: 20,
+          boxShadow: '0 1px 4px rgba(0,21,41,0.08)',
+        }}
+      >
+        <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: 10, whiteSpace: 'nowrap' }}>
+          {config?.branding.logoUrl ? (
+            <img src={config.branding.logoUrl} alt="logo" style={{ height: 32, width: 32, objectFit: 'contain' }} />
+          ) : (
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                background: config?.branding.themeColor || '#1677ff',
+                color: '#fff',
+                display: 'grid',
+                placeItems: 'center',
+                fontWeight: 700,
+              }}
+            >
+              MC
+            </div>
+          )}
+          <Typography.Text strong style={{ fontSize: 17 }}>
+            {brandText(config?.branding)}
+          </Typography.Text>
+        </Link>
+
+        <Menu
+          mode="horizontal"
+          selectedKeys={selected}
+          items={items}
+          style={{ flex: 1, minWidth: 0, borderBottom: 'none' }}
+        />
+
+        <Space size={12}>
+          {config?.minecraft.host ? (
+            <Tag color={config.features.packs ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
+              {config.minecraft.host}
+              {config.minecraft.version ? ` · ${config.minecraft.version}` : ''}
+            </Tag>
+          ) : null}
+          {user ? (
+            <Dropdown
+              menu={{
+                items: [
+                  { key: 'me', icon: <UserOutlined />, label: '个人中心', onClick: () => navigate('/me') },
+                  { key: 'packs', icon: <DownloadOutlined />, label: '我的整合包', onClick: () => navigate('/packs') },
+                  ...(isAdmin
+                    ? [{ key: 'admin', icon: <SettingOutlined />, label: '管理面板', onClick: () => navigate('/admin') }]
+                    : []),
+                  { type: 'divider' as const },
+                  {
+                    key: 'logout',
+                    icon: <LogoutOutlined />,
+                    label: '退出登录',
+                    onClick: () => {
+                      void signOut().then(() => navigate('/'));
+                    },
+                  },
+                ],
+              }}
+              placement="bottomRight"
+            >
+              <Space style={{ cursor: 'pointer' }}>
+                <Avatar style={{ background: user.avatarColor }} size={34}>
+                  {user.username.slice(0, 1).toUpperCase()}
+                </Avatar>
+                <div style={{ lineHeight: 1.2 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>{user.mcName}</div>
+                  <div style={{ fontSize: 12, color: '#8c8c8c' }}>
+                    {user.role === 'admin' ? '管理员' : user.role === 'moderator' ? '版主' : '成员'}
+                  </div>
+                </div>
+              </Space>
+            </Dropdown>
+          ) : (
+            <Space>
+              <Button icon={<LoginOutlined />} onClick={() => navigate('/login')}>
+                登录
+              </Button>
+              <Button type="primary" onClick={() => navigate('/register')}>
+                注册
+              </Button>
+            </Space>
+          )}
+        </Space>
+      </Header>
+
+      <Content style={{ padding: '24px 24px 8px', maxWidth: 1180, width: '100%', margin: '0 auto' }}>
+        <Outlet />
+      </Content>
+
+      <Footer style={{ textAlign: 'center', color: '#8c8c8c', background: 'transparent' }}>
+        {brandText(config?.branding)} · 由 MCLink 驱动 · {config?.server.publicUrl ?? ''}
+      </Footer>
+    </Layout>
+  );
+}

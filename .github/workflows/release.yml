@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   launcher-windows:
@@ -48,37 +49,38 @@ jobs:
         run: |
           out="ci-diag-win.txt"
           {
-            echo "job=${{ github.job }} runner=${{ runner.os }} sha=${{ github.sha }}"
-            echo "status=${{ steps.eb.outcome }}"
+            echo "job=${{ github.job }} runner=${{ runner.os }} sha=${{ github.sha }} run=${{ github.run_id }}"
+            echo "eb_outcome=${{ steps.eb.outcome }}"
             echo "node=$(node -v 2>&1) pnpm=$(pnpm -v 2>&1)"
             echo "--- electron package ---"
             node -e "console.log(require('electron/package.json').version)" 2>&1 || true
-            ls -la node_modules/electron 2>&1 | head -20 || true
             echo "--- electron dist ---"
             ls node_modules/electron/dist 2>&1 | head -10 || true
             echo "--- release dir ---"
             ls -la release 2>&1 | head -40 || true
-            echo "--- build output ---"
-            ls -la dist/main renderer/dist 2>&1 | head -20 || true
             echo "--- electron-builder log ---"
             cat electron-builder.log 2>&1 || echo "(no log file)"
-          } > "../../$out" 2>&1
+          } > "$GITHUB_WORKSPACE/$out" 2>&1
+        working-directory: packages/launcher
 
-          cd ../..
-          rm -rf /tmp/cidiag && mkdir -p /tmp/cidiag && cd /tmp/cidiag
-          git init -q -b diag-win
-          git config user.email "ci@mclink.local"
-          git config user.name "MCLink CI"
-          cp "$GITHUB_WORKSPACE/$out" .
-          git add .
-          git commit -qm "diag ${{ github.run_id }} ${{ github.job }}"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" diag-win
+      - name: 上传诊断到 issue
+        if: always()
+        shell: bash
+        run: |
+          node "$GITHUB_WORKSPACE/.github/scripts/ci-report.mjs" \
+            "$GITHUB_WORKSPACE/ci-diag-win.txt" \
+            "${{ github.repository }}" \
+            "${{ github.run_id }}" \
+            "${{ github.job }}" \
+            "${{ steps.eb.outcome }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: 判定打包结果
         shell: bash
         run: |
           if [ "${{ steps.eb.outcome }}" != "success" ]; then
-            echo "electron-builder 失败，见 diag-win 分支"
+            echo "electron-builder 失败，日志见 ci-log issue"
             exit 1
           fi
 
@@ -126,39 +128,42 @@ jobs:
         if: always()
         shell: bash
         continue-on-error: true
+        working-directory: packages/launcher
         run: |
           out="ci-diag-linux.txt"
           {
-            echo "job=${{ github.job }} runner=${{ runner.os }} sha=${{ github.sha }}"
-            echo "status=${{ steps.eb.outcome }}"
+            echo "job=${{ github.job }} runner=${{ runner.os }} sha=${{ github.sha }} run=${{ github.run_id }}"
+            echo "eb_outcome=${{ steps.eb.outcome }}"
             echo "node=$(node -v 2>&1) pnpm=$(pnpm -v 2>&1)"
             echo "dpkg-deb=$(command -v dpkg-deb || echo missing) fakeroot=$(command -v fakeroot || echo missing)"
             echo "--- electron package ---"
             node -e "console.log(require('electron/package.json').version)" 2>&1 || true
-            ls -la node_modules/electron 2>&1 | head -20 || true
             echo "--- electron dist ---"
             ls node_modules/electron/dist 2>&1 | head -10 || true
             echo "--- release dir ---"
             ls -la release 2>&1 | head -40 || true
             echo "--- electron-builder log ---"
             cat electron-builder.log 2>&1 || echo "(no log file)"
-          } > "../../$out" 2>&1
+          } > "$GITHUB_WORKSPACE/$out" 2>&1
 
-          cd ../..
-          rm -rf /tmp/cidiag && mkdir -p /tmp/cidiag && cd /tmp/cidiag
-          git init -q -b diag-linux
-          git config user.email "ci@mclink.local"
-          git config user.name "MCLink CI"
-          cp "$GITHUB_WORKSPACE/$out" .
-          git add .
-          git commit -qm "diag ${{ github.run_id }} ${{ github.job }}"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" diag-linux
+      - name: 上传诊断到 issue
+        if: always()
+        shell: bash
+        run: |
+          node "$GITHUB_WORKSPACE/.github/scripts/ci-report.mjs" \
+            "$GITHUB_WORKSPACE/ci-diag-linux.txt" \
+            "${{ github.repository }}" \
+            "${{ github.run_id }}" \
+            "${{ github.job }}" \
+            "${{ steps.eb.outcome }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: 判定打包结果
         shell: bash
         run: |
           if [ "${{ steps.eb.outcome }}" != "success" ]; then
-            echo "electron-builder 失败，见 diag-linux 分支"
+            echo "electron-builder 失败，日志见 ci-log issue"
             exit 1
           fi
 

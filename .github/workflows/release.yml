@@ -28,13 +28,49 @@ jobs:
       - run: pnpm --filter @mclink/shared build
       - run: pnpm --filter @mclink/launcher build
 
+      - name: 环境信息
+        working-directory: packages/launcher
+        shell: bash
+        run: |
+          {
+            echo "### 构建环境"
+            echo '```text'
+            echo "node: $(node -v)"
+            echo "pnpm: $(pnpm -v)"
+            echo "electron-builder: $(pnpm exec electron-builder --version)"
+            echo "electron pkg: $(node -p "require('electron/package.json').version" 2>/dev/null || echo missing)"
+            echo "electron dist: $(ls node_modules/electron/dist 2>/dev/null | head -5 | tr '\n' ' ' || echo missing)"
+            echo "dist/main: $(ls dist/main 2>/dev/null | tr '\n' ' ')"
+            echo "renderer/dist: $(ls renderer/dist 2>/dev/null | tr '\n' ' ')"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: electron-builder
         working-directory: packages/launcher
-        run: pnpm exec electron-builder --win --publish never
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm exec electron-builder --win --publish never 2>&1 | tee electron-builder.log
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### electron-builder 失败输出"
+              echo '```text'
+              tail -c 8000 electron-builder.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-build-log
+          path: packages/launcher/electron-builder.log
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
@@ -63,13 +99,48 @@ jobs:
       - run: pnpm --filter @mclink/shared build
       - run: pnpm --filter @mclink/launcher build
 
+      - name: 环境信息
+        working-directory: packages/launcher
+        shell: bash
+        run: |
+          {
+            echo "### 构建环境（Linux）"
+            echo '```text'
+            echo "node: $(node -v)"
+            echo "pnpm: $(pnpm -v)"
+            echo "electron-builder: $(pnpm exec electron-builder --version)"
+            echo "dpkg-deb: $(command -v dpkg-deb || echo missing)"
+            echo "fakeroot: $(command -v fakeroot || echo missing)"
+            echo "dist/main: $(ls dist/main 2>/dev/null | tr '\n' ' ')"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: electron-builder
         working-directory: packages/launcher
-        run: pnpm exec electron-builder --linux --publish never
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm exec electron-builder --linux --publish never 2>&1 | tee electron-builder.log
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### electron-builder 失败输出（Linux）"
+              echo '```text'
+              tail -c 8000 electron-builder.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-build-log
+          path: packages/launcher/electron-builder.log
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:

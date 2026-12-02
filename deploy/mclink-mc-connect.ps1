@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   把 Minecraft 服务端接进 MCLink（Windows）
 

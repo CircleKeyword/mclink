@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   MCLink 服务端一键部署（Windows）
 

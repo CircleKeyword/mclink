@@ -28,37 +28,24 @@ jobs:
       - run: pnpm --filter @mclink/shared build
       - run: pnpm --filter @mclink/launcher build
 
-      - name: 环境信息
-        working-directory: packages/launcher
-        shell: bash
-        run: |
-          {
-            echo "### 构建环境"
-            echo '```text'
-            echo "node: $(node -v)"
-            echo "pnpm: $(pnpm -v)"
-            echo "electron-builder: $(pnpm exec electron-builder --version)"
-            echo "electron pkg: $(node -p "require('electron/package.json').version" 2>/dev/null || echo missing)"
-            echo "electron dist: $(ls node_modules/electron/dist 2>/dev/null | head -5 | tr '\n' ' ' || echo missing)"
-            echo "dist/main: $(ls dist/main 2>/dev/null | tr '\n' ' ')"
-            echo "renderer/dist: $(ls renderer/dist 2>/dev/null | tr '\n' ' ')"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
       - name: electron-builder
         working-directory: packages/launcher
         shell: bash
         run: |
+          info="node=$(node -v) pnpm=$(pnpm -v) electron=$(node -p \"require('electron/package.json').version\" 2>/dev/null || echo missing) distmain=[$(ls dist/main 2>/dev/null | tr '\n' ',')] renderer=[$(ls renderer/dist 2>/dev/null | head -3 | tr '\n' ',')] electrondist=[$(ls node_modules/electron/dist 2>/dev/null | head -3 | tr '\n' ',')]"
+          info=${info//'%'/'%25'}
+          echo "::error title=ENV::${info}"
+
           set -o pipefail
           pnpm exec electron-builder --win --publish never 2>&1 | tee electron-builder.log
           status=$?
           if [ "$status" -ne 0 ]; then
-            {
-              echo "### electron-builder 失败输出"
-              echo '```text'
-              tail -c 8000 electron-builder.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            msg=""
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              msg+="${line}%0A"
+            done < <(tail -c 3000 electron-builder.log)
+            echo "::error title=EBLOG::${msg}"
           fi
           exit "$status"
         env:
@@ -99,36 +86,24 @@ jobs:
       - run: pnpm --filter @mclink/shared build
       - run: pnpm --filter @mclink/launcher build
 
-      - name: 环境信息
-        working-directory: packages/launcher
-        shell: bash
-        run: |
-          {
-            echo "### 构建环境（Linux）"
-            echo '```text'
-            echo "node: $(node -v)"
-            echo "pnpm: $(pnpm -v)"
-            echo "electron-builder: $(pnpm exec electron-builder --version)"
-            echo "dpkg-deb: $(command -v dpkg-deb || echo missing)"
-            echo "fakeroot: $(command -v fakeroot || echo missing)"
-            echo "dist/main: $(ls dist/main 2>/dev/null | tr '\n' ' ')"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
       - name: electron-builder
         working-directory: packages/launcher
         shell: bash
         run: |
+          info="node=$(node -v) pnpm=$(pnpm -v) electron=$(node -p \"require('electron/package.json').version\" 2>/dev/null || echo missing) distmain=[$(ls dist/main 2>/dev/null | tr '\n' ',')] renderer=[$(ls renderer/dist 2>/dev/null | head -3 | tr '\n' ',')] dpkg-deb=$(command -v dpkg-deb || echo missing) fakeroot=$(command -v fakeroot || echo missing)"
+          info=${info//'%'/'%25'}
+          echo "::error title=ENV-LINUX::${info}"
+
           set -o pipefail
           pnpm exec electron-builder --linux --publish never 2>&1 | tee electron-builder.log
           status=$?
           if [ "$status" -ne 0 ]; then
-            {
-              echo "### electron-builder 失败输出（Linux）"
-              echo '```text'
-              tail -c 8000 electron-builder.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            msg=""
+            while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              msg+="${line}%0A"
+            done < <(tail -c 3000 electron-builder.log)
+            echo "::error title=EBLOG-LINUX::${msg}"
           fi
           exit "$status"
         env:

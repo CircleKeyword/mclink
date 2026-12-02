@@ -1,9 +1,17 @@
 {
   "name": "@mclink/launcher",
-  "version": "0.1.7",
+  "version": "0.1.10",
   "private": true,
   "description": "MCLink 客户端启动器：左侧论坛、右侧整合包、一键进入服务器",
   "author": "MCLink contributors <noreply@mclink.io>",
+  "homepage": "https://github.com/CircleKeyword/mclink",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CircleKeyword/mclink.git"
+  },
+  "bugs": {
+    "url": "https://github.com/CircleKeyword/mclink/issues"
+  },
   "license": "MIT",
   "main": "dist/main/index.js",
   "scripts": {
@@ -44,6 +52,14 @@
     "appId": "io.mclink.launcher",
     "productName": "MCLink",
     "artifactName": "MCLink-${version}-${os}-${arch}.${ext}",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "CircleKeyword",
+        "repo": "mclink",
+        "releaseType": "release"
+      }
+    ],
     "directories": {
       "output": "release",
       "buildResources": "build"

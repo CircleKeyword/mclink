@@ -15,6 +15,7 @@ import { logger as log } from './lib/logger.js';
 import { cleanExpiredSessions } from './services/users.js';
 import { cleanExpiredCodes, ensureDefaultClients } from './services/oauth.js';
 import { cleanExpiredTokens } from './services/yggdrasil.js';
+import { cleanExpiredCodes as cleanExpiredEmailCodes } from './services/email.js';
 
 import publicRoutes from './routes/public.js';
 import setupRoutes from './routes/setup.js';
@@ -188,6 +189,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       cleanExpiredSessions();
       cleanExpiredCodes();
       cleanExpiredTokens();
+      cleanExpiredEmailCodes();
     } catch (error) {
       log.warn('清理过期数据失败', error);
     }

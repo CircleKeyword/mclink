@@ -61,12 +61,28 @@ export const registerInputSchema = z.object({
   username: z
     .string()
     .regex(usernamePattern, '用户名需为 3-16 位字母、数字或下划线'),
-  email: z.string().email('邮箱格式不正确').max(200).optional().or(z.literal('')),
+  email: z.string().trim().email('邮箱格式不正确').max(200),
+  emailCode: z.string().trim().regex(/^\d{6}$/, '验证码为 6 位数字'),
   password: z.string().min(8, '密码至少 8 位').max(200),
   mcName: z
     .string()
     .regex(mcNamePattern, '游戏内 ID 需为 3-16 位字母、数字或下划线')
     .optional(),
+});
+
+export const sendCodeInputSchema = z.object({
+  email: z.string().trim().email('邮箱格式不正确').max(200),
+});
+
+/** 邮件服务（SMTP）配置：管理员在站点设置里填写 */
+export const mailSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  host: z.string().trim().max(200).default(''),
+  port: z.coerce.number().int().min(1).max(65535).default(465),
+  secure: z.boolean().default(true),
+  user: z.string().trim().max(200).default(''),
+  pass: z.string().max(500).default(''),
+  from: z.string().trim().max(200).default(''),
 });
 
 export const loginInputSchema = z.object({
@@ -115,4 +131,5 @@ export const siteSettingsSchema = z.object({
   launcherLatestVersion: z.string().trim().max(32).default('0.1.0'),
   downloadWindows: z.string().trim().max(500).default(''),
   downloadLinux: z.string().trim().max(500).default(''),
+  mail: mailSettingsSchema.optional(),
 });

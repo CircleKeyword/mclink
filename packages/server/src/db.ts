@@ -80,6 +80,17 @@ CREATE TABLE IF NOT EXISTS mc_joins (
   PRIMARY KEY (server_id, username)
 );
 
+CREATE TABLE IF NOT EXISTS email_codes (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  email      TEXT NOT NULL COLLATE NOCASE,
+  code_hash  TEXT NOT NULL,
+  purpose    TEXT NOT NULL DEFAULT 'register',
+  expires_at TEXT NOT NULL,
+  used_at    TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_email_codes ON email_codes(email, purpose, created_at);
+
 CREATE TABLE IF NOT EXISTS categories (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   slug        TEXT NOT NULL UNIQUE,

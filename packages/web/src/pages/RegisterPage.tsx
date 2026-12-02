@@ -1,8 +1,8 @@
 import { Alert, App as AntApp, Button, Form, Input, Typography } from 'antd';
-import { IdcardOutlined, LockOutlined, MailOutlined, UserOutlined } from '@ant-design/icons';
-import { useState } from 'react';
+import { IdcardOutlined, LockOutlined, MailOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ApiError } from '../api';
+import { api, ApiError } from '../api';
 import { useSession } from '../session';
 import { AuthShell } from './LoginPage';
 
@@ -11,7 +11,8 @@ const { Text } = Typography;
 interface RegisterForm {
   username: string;
   mcName?: string;
-  email?: string;
+  email: string;
+  emailCode: string;
   password: string;
   password2: string;
 }
@@ -23,9 +24,47 @@ export default function RegisterPage() {
   const location = useLocation();
   const nextParam = new URLSearchParams(location.search).get('next');
   const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [countdown, setCountdown] = useState(0);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [form] = Form.useForm<RegisterForm>();
 
   const allowRegistration = config?.features.registration ?? true;
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, []);
+
+  const startCountdown = () => {
+    setCountdown(60);
+    timerRef.current = setInterval(() => {
+      setCountdown((v) => {
+        if (v <= 1) {
+          if (timerRef.current) clearInterval(timerRef.current);
+          return 0;
+        }
+        return v - 1;
+      });
+    }, 1000);
+  };
+
+  const onSendCode = async () => {
+    const values = await form.validateFields(['email']).catch(() => null);
+    const email = (values as { email?: string } | null)?.email?.trim();
+    if (!email) return;
+    setSending(true);
+    try {
+      await api.sendCode(email);
+      message.success('验证码已发送，请查收邮箱');
+      startCountdown();
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '发送失败，请稍后再试');
+    } finally {
+      setSending(false);
+    }
+  };
 
   const onFinish = async (values: RegisterForm) => {
     setLoading(true);
@@ -33,7 +72,8 @@ export default function RegisterPage() {
       const user = await signUp({
         username: values.username.trim(),
         password: values.password,
-        email: values.email?.trim() || undefined,
+        email: values.email.trim(),
+        emailCode: values.emailCode.trim(),
         mcName: values.mcName?.trim() || values.username.trim(),
       });
       message.success(`注册成功，游戏内角色：${user.mcName}`);
@@ -78,8 +118,40 @@ export default function RegisterPage() {
           >
             <Input prefix={<IdcardOutlined />} placeholder="留空则使用登录账号" />
           </Form.Item>
-          <Form.Item name="email" label="邮箱（可选）" rules={[{ type: 'email', message: '邮箱格式不正确' }]}>
-            <Input prefix={<MailOutlined />} placeholder="用于找回账号" autoComplete="email" />
+          <Form.Item
+            name="email"
+            label="邮箱"
+            rules={[
+              { required: true, message: '请输入邮箱' },
+              { type: 'email', message: '邮箱格式不正确' },
+            ]}
+          >
+            <Input prefix={<MailOutlined />} placeholder="必填，用于接收验证码" autoComplete="email" />
+          </Form.Item>
+          <Form.Item
+            name="emailCode"
+            label="邮箱验证码"
+            rules={[
+              { required: true, message: '请输入验证码' },
+              { pattern: /^\d{6}$/, message: '验证码为 6 位数字' },
+            ]}
+          >
+            <Input
+              prefix={<SafetyOutlined />}
+              placeholder="6 位数字验证码"
+              maxLength={6}
+              suffix={
+                <Button
+                  type="link"
+                  size="small"
+                  style={{ paddingInline: 0 }}
+                  disabled={countdown > 0 || sending}
+                  onClick={() => void onSendCode()}
+                >
+                  {countdown > 0 ? `${countdown}s 后重发` : sending ? '发送中…' : '发送验证码'}
+                </Button>
+              }
+            />
           </Form.Item>
           <Form.Item
             name="password"

@@ -1,13 +1,15 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { loginInputSchema, registerInputSchema, type AuthResponse } from '@mclink/shared';
+import { loginInputSchema, registerInputSchema, sendCodeInputSchema, type AuthResponse } from '@mclink/shared';
 import { getConfig } from '../config.js';
-import { forbidden, notInitialized, unauthorized } from '../lib/errors.js';
+import { badGateway, badRequest, conflict, forbidden, notInitialized, unauthorized } from '../lib/errors.js';
+import { logger } from '../lib/logger.js';
 import { parse } from '../lib/validate.js';
 import { clearSessionCookie, setSessionCookie } from '../lib/session.js';
 import {
   createSession,
   createUser,
+  findUserByAccount,
   revokeSessionToken,
   SESSION_COOKIE,
   toPublicUser,
@@ -17,6 +19,7 @@ import {
   verifyLogin,
 } from '../services/users.js';
 import { audit } from '../services/audit.js';
+import { assertNotThrottled, emailConfigured, generateCode, sendEmail, storeCode, verifyCode } from '../services/email.js';
 import { optionalAuth, requireAuth } from '../lib/auth.js';
 import { verifyPassword } from '../lib/crypto.js';
 
@@ -38,6 +41,38 @@ const profileSchema = z.object({
 
 const authRoutes: FastifyPluginAsync = async (app) => {
   app.post(
+    '/api/auth/send-code',
+    { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
+    async (request): Promise<{ ok: boolean }> => {
+      const config = getConfig();
+      if (!config.initialized) throw notInitialized();
+      if (!config.features.registration) throw forbidden('站点当前未开放注册');
+      if (!emailConfigured(config.mail)) throw badRequest('站点尚未配置邮件服务，请联系管理员');
+
+      const input = parse(sendCodeInputSchema, request.body);
+      const email = input.email.trim().toLowerCase();
+      if (findUserByAccount(email)) throw conflict('该邮箱已被注册');
+
+      assertNotThrottled(email, 'register');
+      const code = generateCode();
+      const siteName = config.site.name;
+      try {
+        await sendEmail(config.mail, {
+          to: email,
+          subject: `【${siteName}】邮箱验证码`,
+          text: `你的注册验证码是 ${code}，10 分钟内有效。若非本人操作，请忽略本邮件。`,
+          html: `<p>你的注册验证码是 <strong style="font-size:20px">${code}</strong>，10 分钟内有效。</p><p>若非本人操作，请忽略本邮件。</p>`,
+        });
+      } catch (error) {
+        logger.error('发送验证码失败', error);
+        throw badGateway('验证码发送失败，请检查邮件服务配置');
+      }
+      storeCode(email, code, 'register');
+      return { ok: true };
+    },
+  );
+
+  app.post(
     '/api/auth/register',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (request, reply): Promise<AuthResponse> => {
@@ -46,10 +81,13 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       if (!config.features.registration) throw forbidden('站点当前未开放注册');
 
       const input = parse(registerInputSchema, request.body);
+      if (!verifyCode(input.email, input.emailCode, 'register')) {
+        throw badRequest('邮箱验证码不正确或已过期');
+      }
       const user = createUser({
         username: input.username,
         password: input.password,
-        email: input.email || undefined,
+        email: input.email,
         mcName: input.mcName?.trim() || input.username,
       });
       const session = createSession(user.id, { kind: 'web', ip: request.ip });

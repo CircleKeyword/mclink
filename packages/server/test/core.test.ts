@@ -77,11 +77,15 @@ test('isSafeRelativePath 拦掉危险路径', () => {
   assert.equal(isSafeRelativePath('a\0b'), false);
 });
 
-test('registerInputSchema 校验用户名与密码', () => {
-  assert.equal(registerInputSchema.safeParse({ username: 'Player_1', password: '12345678' }).success, true);
-  assert.equal(registerInputSchema.safeParse({ username: 'ab', password: '12345678' }).success, false);
-  assert.equal(registerInputSchema.safeParse({ username: 'bad name', password: '12345678' }).success, false);
-  assert.equal(registerInputSchema.safeParse({ username: 'Player1', password: 'short' }).success, false);
+test('registerInputSchema 校验用户名、密码、邮箱与验证码', () => {
+  const valid = { username: 'Player_1', password: '12345678', email: 'a@b.com', emailCode: '123456' };
+  assert.equal(registerInputSchema.safeParse(valid).success, true);
+  assert.equal(registerInputSchema.safeParse({ ...valid, username: 'ab' }).success, false);
+  assert.equal(registerInputSchema.safeParse({ ...valid, username: 'bad name' }).success, false);
+  assert.equal(registerInputSchema.safeParse({ ...valid, password: 'short' }).success, false);
+  assert.equal(registerInputSchema.safeParse({ ...valid, email: 'not-an-email' }).success, false);
+  assert.equal(registerInputSchema.safeParse({ ...valid, emailCode: '12345' }).success, false);
+  assert.equal(registerInputSchema.safeParse({ username: 'Player_1', password: '12345678' }).success, false);
 });
 
 test('packManifestSchema 接受标准清单', () => {

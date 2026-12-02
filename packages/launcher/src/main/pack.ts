@@ -28,7 +28,9 @@ async function runPool<T>(
           const current = cursor;
           cursor += 1;
           if (current >= items.length) return;
-          await worker(items[current], current);
+          const item = items[current];
+          if (item === undefined) return;
+          await worker(item, current);
         }
       })(),
     );

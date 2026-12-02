@@ -10,6 +10,7 @@ import {
   Input,
   InputNumber,
   Row,
+  Select,
   Space,
   Switch,
   Typography,
@@ -27,6 +28,7 @@ export default function AdminSettings() {
   const settings = useAsync(() => api.adminSettings(), []);
   const [form] = Form.useForm<SiteSettings>();
   const [saving, setSaving] = useState(false);
+  const passConfigured = Form.useWatch(['mail', 'passConfigured'], form);
 
   useEffect(() => {
     if (settings.data) form.setFieldsValue(settings.data.settings);
@@ -146,6 +148,57 @@ export default function AdminSettings() {
           <Form.Item name="allowRegistration" label="开放注册" valuePropName="checked">
             <Switch checkedChildren="开放" unCheckedChildren="关闭" />
           </Form.Item>
+
+          <Card size="small" title="邮件服务（注册邮箱验证码）" style={{ marginBottom: 16 }}>
+            <Paragraph type="secondary" style={{ fontSize: 12, marginTop: 0 }}>
+              注册时必须绑定邮箱并由本站发送 6 位验证码。填好 SMTP 发信信息并「启用」后，注册页的「发送验证码」才会生效。
+              常见配置：QQ 邮箱 host=smtp.qq.com、SSL 端口 465、账号=你的 QQ 邮箱、授权码到邮箱设置里生成；163 邮箱 host=smtp.163.com；Gmail host=smtp.gmail.com。
+            </Paragraph>
+            <Row gutter={16}>
+              <Col xs={24} md={6}>
+                <Form.Item name={['mail', 'enabled']} label="启用邮件验证" valuePropName="checked">
+                  <Switch checkedChildren="启用" unCheckedChildren="停用" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={9}>
+                <Form.Item name={['mail', 'host']} label="SMTP 主机">
+                  <Input placeholder="smtp.qq.com" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={4}>
+                <Form.Item name={['mail', 'port']} label="端口" rules={[{ required: true, message: '端口' }]}>
+                  <InputNumber min={1} max={65535} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={5}>
+                <Form.Item name={['mail', 'secure']} label="加密方式">
+                  <Select
+                    options={[
+                      { value: true, label: 'SSL（465）' },
+                      { value: false, label: 'STARTTLS（587）' },
+                    ]}
+                  />
+                </Form.Item>
+              </Col>
+            </Row>
+            <Row gutter={16}>
+              <Col xs={24} md={8}>
+                <Form.Item name={['mail', 'user']} label="发信账号">
+                  <Input placeholder="通常为完整邮箱" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={8}>
+                <Form.Item name={['mail', 'pass']} label="授权码 / 密码">
+                  <Input.Password placeholder={passConfigured ? '已配置，留空则不修改' : 'SMTP 授权码'} autoComplete="new-password" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={8}>
+                <Form.Item name={['mail', 'from']} label="发件人地址（可选）">
+                  <Input placeholder="留空则用发信账号" />
+                </Form.Item>
+              </Col>
+            </Row>
+          </Card>
 
           <Card size="small" title="启动器下载" style={{ marginBottom: 16 }}>
             <Row gutter={16}>

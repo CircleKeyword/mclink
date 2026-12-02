@@ -81,6 +81,15 @@ function settingsFromConfig(config: AppConfig) {
     launcherLatestVersion: config.launcher.latestVersion,
     downloadWindows: config.launcher.downloads.windows,
     downloadLinux: config.launcher.downloads.linux,
+    mail: {
+      enabled: config.mail.enabled,
+      host: config.mail.host,
+      port: config.mail.port,
+      secure: config.mail.secure,
+      user: config.mail.user,
+      from: config.mail.from,
+      passConfigured: !!config.mail.pass,
+    },
   };
 }
 
@@ -320,6 +329,17 @@ const adminRoutes: FastifyPluginAsync = async (app) => {
           linux: input.downloadLinux ?? current.launcher.downloads.linux,
         },
       },
+      mail: input.mail
+        ? {
+            enabled: input.mail.enabled ?? current.mail.enabled,
+            host: input.mail.host ?? current.mail.host,
+            port: input.mail.port ?? current.mail.port,
+            secure: input.mail.secure ?? current.mail.secure,
+            user: input.mail.user ?? current.mail.user,
+            pass: input.mail.pass ? input.mail.pass : current.mail.pass,
+            from: input.mail.from ?? current.mail.from,
+          }
+        : current.mail,
     }));
     audit(actor.id, 'admin.settings.update');
     return { settings: settingsFromConfig(updated) };

@@ -170,8 +170,10 @@ export const api = {
   /* --------------------------------- 账号 --------------------------------- */
   login: (account: string, password: string) =>
     request<AuthResponse>('/api/auth/login', { body: { account, password } }),
-  register: (input: { username: string; password: string; email?: string; mcName?: string }) =>
+  register: (input: { username: string; password: string; email: string; emailCode: string; mcName?: string }) =>
     request<AuthResponse>('/api/auth/register', { body: input }),
+  sendCode: (email: string) =>
+    request<{ ok: boolean }>('/api/auth/send-code', { body: { email } }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   me: () => request<{ user: PublicUser | null }>('/api/auth/me'),
   updateProfile: (input: { email?: string | null; mcName?: string }) =>
@@ -261,6 +263,16 @@ export interface AdminUser extends PublicUser {
   banReason: string | null;
 }
 
+export interface MailSettings {
+  enabled: boolean;
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  from: string;
+  passConfigured: boolean;
+}
+
 export interface SiteSettings {
   siteName: string;
   launcherName: string;
@@ -275,6 +287,7 @@ export interface SiteSettings {
   launcherLatestVersion: string;
   downloadWindows: string;
   downloadLinux: string;
+  mail: MailSettings;
 }
 
 export interface DeploymentInfo {

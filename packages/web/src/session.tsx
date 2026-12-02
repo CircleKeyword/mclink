@@ -11,7 +11,7 @@ interface SessionContextValue {
   reloadConfig: () => Promise<PublicConfig>;
   reloadUser: () => Promise<void>;
   signIn: (account: string, password: string) => Promise<PublicUser>;
-  signUp: (input: { username: string; password: string; email?: string; mcName?: string }) => Promise<PublicUser>;
+  signUp: (input: { username: string; password: string; email: string; emailCode: string; mcName?: string }) => Promise<PublicUser>;
   signOut: () => Promise<void>;
   applyUser: (user: PublicUser | null) => void;
 }
@@ -92,7 +92,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const signUp = useCallback(
-    async (input: { username: string; password: string; email?: string; mcName?: string }) => {
+    async (input: { username: string; password: string; email: string; emailCode: string; mcName?: string }) => {
       const result = await api.register(input);
       setToken(result.token);
       setUser(result.user);

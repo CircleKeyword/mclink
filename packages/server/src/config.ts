@@ -28,6 +28,22 @@ export interface AppConfig {
     registration: boolean;
     forum: boolean;
   };
+  mail: {
+    /** 是否启用邮箱验证码 */
+    enabled: boolean;
+    /** SMTP 主机 */
+    host: string;
+    /** SMTP 端口（465=SSL / 587=STARTTLS） */
+    port: number;
+    /** true=SSL(465)，false=STARTTLS(587) */
+    secure: boolean;
+    /** 登录账号（通常是完整邮箱） */
+    user: string;
+    /** 授权码 / 密码 */
+    pass: string;
+    /** 发件人地址，留空用 user */
+    from: string;
+  };
   launcher: {
     latestVersion: string;
     downloads: {
@@ -113,6 +129,15 @@ export function createDefaultConfig(): AppConfig {
       registration: true,
       forum: true,
     },
+    mail: {
+      enabled: false,
+      host: '',
+      port: 465,
+      secure: true,
+      user: '',
+      pass: '',
+      from: '',
+    },
     launcher: {
       latestVersion: '0.1.0',
       downloads: {
@@ -155,6 +180,7 @@ function normalize(config: AppConfig): AppConfig {
     minecraft: { ...base.minecraft, ...config.minecraft },
     branding: { ...base.branding, ...config.branding },
     features: { ...base.features, ...config.features },
+    mail: { ...base.mail, ...config.mail },
     launcher: {
       ...base.launcher,
       ...config.launcher,

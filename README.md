@@ -72,7 +72,7 @@ Forge 同样开箱可用（1.20.1 + Forge 47.3.0，左下角是 Forge 版本信�
 Release 页里带了服务端一键配置脚本，下载下来跑一条命令就能装好：
 
 ```bash
-# Linux（Ubuntu / Debian / CentOS / Arch 都试过包名分支）
+# Linux（按 Debian/Ubuntu 写的，用 apt；缺 Node 时走 NodeSource 官方脚本）
 sudo bash mclink-server.sh --domain mc.example.com
 ```
 

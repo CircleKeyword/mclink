@@ -15,18 +15,46 @@ export function emailConfigured(mail: AppConfig['mail']): boolean {
   return mail.enabled && !!mail.host && !!mail.user && !!(mail.from || mail.user);
 }
 
+/**
+ * 按端口纠正 secure：465 是隐式 TLS（必须 true），25/587 是明文+STARTTLS（必须 false）。
+ * 面板里填错组合时不再卡到超时，而是直接按正确方式连接。
+ */
+function resolveSecure(port: number, secure: boolean): boolean {
+  if (port === 465) return true;
+  if (port === 25 || port === 587) return false;
+  return secure;
+}
+
 function getTransport(mail: AppConfig['mail']): nodemailer.Transporter {
-  const key = `${mail.host}|${mail.port}|${mail.secure}|${mail.user}|${mail.pass}`;
+  const secure = resolveSecure(mail.port, mail.secure);
+  const key = `${mail.host}|${mail.port}|${secure}|${mail.user}|${mail.pass}`;
   if (cached?.key === key) return cached.transport;
   cached?.transport.close();
   const transport = nodemailer.createTransport({
     host: mail.host,
     port: mail.port,
-    secure: mail.secure,
+    secure,
     auth: mail.user ? { user: mail.user, pass: mail.pass } : undefined,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 30_000,
   });
   cached = { key, transport };
   return transport;
+}
+
+/** 把 nodemailer 的底层错误翻译成能直接照着改配置的提示 */
+function describeMailError(mail: AppConfig['mail'], error: unknown): string {
+  const err = error as NodeJS.ErrnoException & { code?: string; response?: string };
+  const code = String(err?.code ?? '');
+  const detail = err?.message ?? String(error);
+  if (/ECONNECTION|ETIMEDOUT|ESOCKET|ECONNREFUSED|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN/i.test(`${code} ${detail}`)) {
+    return `无法连接 SMTP 服务器 ${mail.host}:${mail.port}（${code || '连接失败'}）。465 端口=SSL，587/25 端口=STARTTLS；若服务器在云厂商，需确认出站端口未被封禁。`;
+  }
+  if (/EAUTH|535|535\s/i.test(`${code} ${detail} ${err?.response ?? ''}`)) {
+    return 'SMTP 认证失败：请检查账号与授权码（多数邮箱要用「授权码」而不是登录密码）。';
+  }
+  return `邮件发送失败：${detail}`;
 }
 
 export async function sendEmail(
@@ -35,7 +63,24 @@ export async function sendEmail(
 ): Promise<void> {
   const from = mail.from || mail.user;
   const transport = getTransport(mail);
-  await transport.sendMail({ from, to: opts.to, subject: opts.subject, text: opts.text, html: opts.html });
+  try {
+    await transport.sendMail({ from, to: opts.to, subject: opts.subject, text: opts.text, html: opts.html });
+  } catch (error) {
+    cached = null;
+    throw new Error(describeMailError(mail, error));
+  }
+}
+
+/** 后台自检：返回 null 表示可用，否则返回可直接展示的错误原因 */
+export async function checkEmailConnection(mail: AppConfig['mail']): Promise<string | null> {
+  try {
+    const transport = getTransport(mail);
+    await transport.verify();
+    return null;
+  } catch (error) {
+    cached = null;
+    return describeMailError(mail, error);
+  }
 }
 
 /** 生成 6 位数字验证码 */

@@ -1,0 +1,20 @@
+# 统一换行，避免 Windows 上提交的 shell 脚本在 Linux 里报 \r 错误
+* text=auto eol=lf
+
+*.sh   text eol=lf
+*.bash text eol=lf
+*.ps1  text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.icns binary
+*.jar  binary
+*.exe  binary
+*.deb  binary
+*.zip  binary
+*.7z   binary

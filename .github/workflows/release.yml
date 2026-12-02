@@ -201,6 +201,8 @@ jobs:
     needs: [launcher-windows, launcher-linux, plugin]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -211,8 +213,28 @@ jobs:
           find artifacts -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name 'MCLink-*.jar' \) -exec cp {} dist/ \;
           ls -lh dist
 
+      - name: 附带服务端部署脚本
+        run: |
+          for f in deploy/mclink-server.sh deploy/mclink-mc-connect.sh deploy/mclink-server.ps1 deploy/mclink-mc-connect.ps1; do
+            [ -f "$f" ] && cp "$f" dist/ && echo "加入 $(basename "$f")"
+          done
+          chmod +x dist/*.sh 2>/dev/null || true
+          ls -lh dist
+
+      - name: 选择 Release 说明
+        id: notes
+        run: |
+          if [ -f "docs/release-notes/${GITHUB_REF_NAME}.md" ]; then
+            cp "docs/release-notes/${GITHUB_REF_NAME}.md" release-body.md
+            echo "path=release-body.md" >> "$GITHUB_OUTPUT"
+            echo "使用 docs/release-notes/${GITHUB_REF_NAME}.md"
+          else
+            echo "没有 docs/release-notes/${GITHUB_REF_NAME}.md，退回自动生成的变更列表"
+          fi
+
       - uses: softprops/action-gh-release@v2
         with:
           draft: false
           generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.path }}
           files: dist/*

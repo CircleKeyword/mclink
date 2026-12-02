@@ -65,7 +65,8 @@ const authRoutes: FastifyPluginAsync = async (app) => {
         });
       } catch (error) {
         logger.error('发送验证码失败', error);
-        throw badGateway('验证码发送失败，请检查邮件服务配置');
+        const reason = error instanceof Error ? error.message : String(error);
+        throw badGateway(`验证码发送失败：${reason}`);
       }
       storeCode(email, code, 'register');
       return { ok: true };

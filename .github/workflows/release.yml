@@ -29,35 +29,58 @@ jobs:
       - run: pnpm --filter @mclink/launcher build
 
       - name: electron-builder
+        id: eb
         working-directory: packages/launcher
         shell: bash
+        continue-on-error: true
         run: |
-          info="node=$(node -v) pnpm=$(pnpm -v) electron=$(node -p \"require('electron/package.json').version\" 2>/dev/null || echo missing) distmain=[$(ls dist/main 2>/dev/null | tr '\n' ',')] renderer=[$(ls renderer/dist 2>/dev/null | head -3 | tr '\n' ',')] electrondist=[$(ls node_modules/electron/dist 2>/dev/null | head -3 | tr '\n' ',')]"
-          info=${info//'%'/'%25'}
-          echo "::error title=ENV::${info}"
-
           set -o pipefail
           pnpm exec electron-builder --win --publish never 2>&1 | tee electron-builder.log
-          status=$?
-          if [ "$status" -ne 0 ]; then
-            msg=""
-            while IFS= read -r line; do
-              line=${line//'%'/'%25'}
-              msg+="${line}%0A"
-            done < <(tail -c 3000 electron-builder.log)
-            echo "::error title=EBLOG::${msg}"
-          fi
-          exit "$status"
+          exit ${PIPESTATUS[0]}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - uses: actions/upload-artifact@v4
+      - name: 回传诊断
         if: always()
-        with:
-          name: win-build-log
-          path: packages/launcher/electron-builder.log
-          if-no-files-found: ignore
+        shell: bash
+        continue-on-error: true
+        run: |
+          out="ci-diag-win.txt"
+          {
+            echo "job=${{ github.job }} runner=${{ runner.os }} sha=${{ github.sha }}"
+            echo "status=${{ steps.eb.outcome }}"
+            echo "node=$(node -v 2>&1) pnpm=$(pnpm -v 2>&1)"
+            echo "--- electron package ---"
+            node -e "console.log(require('electron/package.json').version)" 2>&1 || true
+            ls -la node_modules/electron 2>&1 | head -20 || true
+            echo "--- electron dist ---"
+            ls node_modules/electron/dist 2>&1 | head -10 || true
+            echo "--- release dir ---"
+            ls -la release 2>&1 | head -40 || true
+            echo "--- build output ---"
+            ls -la dist/main renderer/dist 2>&1 | head -20 || true
+            echo "--- electron-builder log ---"
+            cat electron-builder.log 2>&1 || echo "(no log file)"
+          } > "../../$out" 2>&1
+
+          cd ../..
+          rm -rf /tmp/cidiag && mkdir -p /tmp/cidiag && cd /tmp/cidiag
+          git init -q -b diag-win
+          git config user.email "ci@mclink.local"
+          git config user.name "MCLink CI"
+          cp "$GITHUB_WORKSPACE/$out" .
+          git add .
+          git commit -qm "diag ${{ github.run_id }} ${{ github.job }}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" diag-win
+
+      - name: 判定打包结果
+        shell: bash
+        run: |
+          if [ "${{ steps.eb.outcome }}" != "success" ]; then
+            echo "electron-builder 失败，见 diag-win 分支"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -87,35 +110,57 @@ jobs:
       - run: pnpm --filter @mclink/launcher build
 
       - name: electron-builder
+        id: eb
         working-directory: packages/launcher
         shell: bash
+        continue-on-error: true
         run: |
-          info="node=$(node -v) pnpm=$(pnpm -v) electron=$(node -p \"require('electron/package.json').version\" 2>/dev/null || echo missing) distmain=[$(ls dist/main 2>/dev/null | tr '\n' ',')] renderer=[$(ls renderer/dist 2>/dev/null | head -3 | tr '\n' ',')] dpkg-deb=$(command -v dpkg-deb || echo missing) fakeroot=$(command -v fakeroot || echo missing)"
-          info=${info//'%'/'%25'}
-          echo "::error title=ENV-LINUX::${info}"
-
           set -o pipefail
           pnpm exec electron-builder --linux --publish never 2>&1 | tee electron-builder.log
-          status=$?
-          if [ "$status" -ne 0 ]; then
-            msg=""
-            while IFS= read -r line; do
-              line=${line//'%'/'%25'}
-              msg+="${line}%0A"
-            done < <(tail -c 3000 electron-builder.log)
-            echo "::error title=EBLOG-LINUX::${msg}"
-          fi
-          exit "$status"
+          exit ${PIPESTATUS[0]}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - uses: actions/upload-artifact@v4
+      - name: 回传诊断
         if: always()
-        with:
-          name: linux-build-log
-          path: packages/launcher/electron-builder.log
-          if-no-files-found: ignore
+        shell: bash
+        continue-on-error: true
+        run: |
+          out="ci-diag-linux.txt"
+          {
+            echo "job=${{ github.job }} runner=${{ runner.os }} sha=${{ github.sha }}"
+            echo "status=${{ steps.eb.outcome }}"
+            echo "node=$(node -v 2>&1) pnpm=$(pnpm -v 2>&1)"
+            echo "dpkg-deb=$(command -v dpkg-deb || echo missing) fakeroot=$(command -v fakeroot || echo missing)"
+            echo "--- electron package ---"
+            node -e "console.log(require('electron/package.json').version)" 2>&1 || true
+            ls -la node_modules/electron 2>&1 | head -20 || true
+            echo "--- electron dist ---"
+            ls node_modules/electron/dist 2>&1 | head -10 || true
+            echo "--- release dir ---"
+            ls -la release 2>&1 | head -40 || true
+            echo "--- electron-builder log ---"
+            cat electron-builder.log 2>&1 || echo "(no log file)"
+          } > "../../$out" 2>&1
+
+          cd ../..
+          rm -rf /tmp/cidiag && mkdir -p /tmp/cidiag && cd /tmp/cidiag
+          git init -q -b diag-linux
+          git config user.email "ci@mclink.local"
+          git config user.name "MCLink CI"
+          cp "$GITHUB_WORKSPACE/$out" .
+          git add .
+          git commit -qm "diag ${{ github.run_id }} ${{ github.job }}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" diag-linux
+
+      - name: 判定打包结果
+        shell: bash
+        run: |
+          if [ "${{ steps.eb.outcome }}" != "success" ]; then
+            echo "electron-builder 失败，见 diag-linux 分支"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

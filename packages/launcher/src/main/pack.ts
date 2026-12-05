@@ -9,8 +9,12 @@ const STATE_FILE = 'mclink-pack.json';
 
 /** 校验阶段并发数：小文件多，SHA-1 主要吃磁盘 IO */
 const VERIFY_CONCURRENCY = 12;
-/** 下载阶段并发数：跨境链路单连接易被丢包限速，多连接叠加能明显提速 */
+/** 小文件下载并发数：跨境链路单连接易被丢包限速，多连接叠加能明显提速 */
 const DOWNLOAD_CONCURRENCY = 8;
+/** 大文件（>=16MB）单独用低并发：几个 60~85MB 的 jar 若和几千个小文件抢 8 条连接，
+ *  每条只能分到几百 KB/s，单文件要下好几分钟，一旦链路抖动就白下。低并发反而更快。 */
+const BIG_FILE_BYTES = 16 * 1024 * 1024;
+const BIG_FILE_CONCURRENCY = 3;
 
 /** 简单的并发池：固定 worker 数量从队列里取任务 */
 async function runPool<T>(
@@ -132,7 +136,8 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
     });
   });
 
-  // 2) 并发下载：总进度按字节数汇总
+  // 2) 并发下载：先用 8 条连接把几千个小文件清掉，再单独用 3 条连接啃大文件。
+  //    总进度按字节数汇总。
   let downloaded = 0;
   let finishedFiles = 0;
   let finishedBytes = 0;
@@ -140,7 +145,7 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
   const activeBytes = new Map<string, number>();
   const bytesSnapshot = () => finishedBytes + [...activeBytes.values()].reduce((sum, value) => sum + value, 0);
 
-  await runPool(pending, DOWNLOAD_CONCURRENCY, async (file) => {
+  const downloadOne = async (file: PackManifest['files'][number]): Promise<void> => {
     const relative = file.path.replace(/\\/g, '/');
     const localPath = path.join(target, relative);
     emit({
@@ -187,7 +192,13 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
       bytesTotal: totalBytes,
       message: `下载 ${finishedFiles}/${pending.length}`,
     });
-  });
+  };
+
+  const bigFiles = pending.filter((file) => file.size >= BIG_FILE_BYTES);
+  const smallFiles = pending.filter((file) => file.size < BIG_FILE_BYTES);
+
+  await runPool(smallFiles, DOWNLOAD_CONCURRENCY, downloadOne);
+  await runPool(bigFiles, BIG_FILE_CONCURRENCY, downloadOne);
 
   emit({
     phase: 'cleanup',

@@ -66,7 +66,8 @@ async function removeQuietly(file: string): Promise<void> {
 }
 
 export async function downloadFile(url: string, dest: string, options: DownloadOptions = {}): Promise<void> {
-  const retries = options.retries ?? 3;
+  // 跨境链路会随机丢包/被中间设备 RST，大文件尤其容易撞上；多给几次机会比一次性失败好
+  const retries = options.retries ?? 5;
   ensureDir(path.dirname(dest));
   const tmp = `${dest}.part`;
   const idleMs = options.idleTimeoutMs ?? 90_000;
@@ -198,7 +199,7 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
         await removeQuietly(tmp);
         forceClean = true;
       }
-      if (attempt < retries) await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+      if (attempt < retries) await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
     } finally {
       activeAborts.delete(controller);
     }

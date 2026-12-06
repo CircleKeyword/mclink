@@ -184,7 +184,14 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
       if (options.sha1) {
         const actual = await fileSha1(tmp);
         if (actual.toLowerCase() !== options.sha1.toLowerCase()) {
-          throw new Error(`文件校验失败（sha1 不匹配）：${url}`);
+          // 把两边的 sha1 和实际字节数都带出来：玩家只发这一行就能判断
+          // 是「少收了几个字节」还是「收到的内容根本不是这个文件」。
+          const actualSize = existsSync(tmp) ? statSync(tmp).size : -1;
+          throw new Error(
+            `文件校验失败（sha1 不匹配）：${path.basename(dest)} — ` +
+              `期望 ${options.sha1.slice(0, 12)}…/${options.size ?? '?'} 字节，` +
+              `实际 ${actual.slice(0, 12)}…/${actualSize} 字节`,
+          );
         }
       }
       if (existsSync(dest)) unlinkSync(dest);

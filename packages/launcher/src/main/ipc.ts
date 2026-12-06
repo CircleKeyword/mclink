@@ -177,15 +177,22 @@ export function registerIpc(): void {
     const api = currentApi();
     if (!api) throw new Error('请先填写服务器地址');
     ensureInstallDir(runtime.settings.installDir);
-    const result = await syncPack(api, {
-      slug,
-      version,
-      installDir: runtime.settings.installDir,
-      onProgress: (progress: SyncProgress) => send('pack:progress', progress),
-    });
-    runtime.settings = { ...runtime.settings, lastPackSlug: slug };
-    saveSettings(runtime.settings);
-    return result;
+    try {
+      const result = await syncPack(api, {
+        slug,
+        version,
+        installDir: runtime.settings.installDir,
+        onProgress: (progress: SyncProgress) => send('pack:progress', progress),
+      });
+      runtime.settings = { ...runtime.settings, lastPackSlug: slug };
+      saveSettings(runtime.settings);
+      return result;
+    } catch (error) {
+      // 同步失败也丢进「游戏日志」面板：玩家截图/复制这一块就能把原因发出来
+      const message = error instanceof Error ? error.message : String(error);
+      send('game:log', `[同步失败] ${message}\n`);
+      throw error;
+    }
   });
 
   ipcMain.handle('game:launch', async (_event, slug: string) => {

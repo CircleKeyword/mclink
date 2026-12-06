@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isSafeRelativePath, type PackManifest } from '@mclink/shared';
 import type { LocalPackState, SyncProgress, SyncResult } from '../shared/ipc.js';
@@ -15,6 +15,21 @@ const DOWNLOAD_CONCURRENCY = 8;
  *  每条只能分到几百 KB/s，单文件要下好几分钟，一旦链路抖动就白下。低并发反而更快。 */
 const BIG_FILE_BYTES = 16 * 1024 * 1024;
 const BIG_FILE_CONCURRENCY = 3;
+/** 连续这么多个文件都失败就认为网络断了，直接中止，免得 4000 个文件挨个超时 */
+const MAX_CONSECUTIVE_FAILURES = 20;
+
+function diskFreeBytes(dir: string): number | null {
+  try {
+    const stats = statfsSync(dir);
+    return Number(stats.bavail) * Number(stats.bsize);
+  } catch {
+    return null;
+  }
+}
+
+function formatMb(bytes: number): string {
+  return `${Math.round(bytes / 1048576)} MB`;
+}
 
 /** 简单的并发池：固定 worker 数量从队列里取任务 */
 async function runPool<T>(
@@ -144,6 +159,9 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
   const totalBytes = pending.reduce((sum, file) => sum + Math.max(0, file.size), 0);
   const activeBytes = new Map<string, number>();
   const bytesSnapshot = () => finishedBytes + [...activeBytes.values()].reduce((sum, value) => sum + value, 0);
+  /** 下载失败的文件（不中断整体同步，结束时统一汇报） */
+  const failures: { path: string; error: string }[] = [];
+  let consecutiveFailures = 0;
 
   const downloadOne = async (file: PackManifest['files'][number]): Promise<void> => {
     const relative = file.path.replace(/\\/g, '/');
@@ -159,24 +177,51 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
       bytesTotal: totalBytes,
       message: `下载 ${finishedFiles}/${pending.length}`,
     });
-    await downloadFile(api.absolute(file.url), localPath, {
-      sha1: file.sha1,
-      size: file.size,
-      onProgress: (done) => {
-        activeBytes.set(relative, done);
-        emit({
-          phase: 'download',
-          slug,
-          version,
-          current: finishedFiles,
-          total: pending.length,
-          fileName: relative,
-          bytesDone: bytesSnapshot(),
-          bytesTotal: totalBytes,
-          message: `下载 ${finishedFiles}/${pending.length}`,
-        });
-      },
-    });
+    try {
+      await downloadFile(api.absolute(file.url), localPath, {
+        sha1: file.sha1,
+        size: file.size,
+        onProgress: (done) => {
+          activeBytes.set(relative, done);
+          emit({
+            phase: 'download',
+            slug,
+            version,
+            current: finishedFiles,
+            total: pending.length,
+            fileName: relative,
+            bytesDone: bytesSnapshot(),
+            bytesTotal: totalBytes,
+            message: `下载 ${finishedFiles}/${pending.length}`,
+          });
+        },
+      });
+    } catch (error) {
+      // 单个文件失败不再整锅端：先把能下的下完，最后统一报「哪几个没成功」。
+      // 否则一个 84MB 的 jar 抽风，4000 多个小文件白下。
+      activeBytes.delete(relative);
+      consecutiveFailures += 1;
+      const reason = error instanceof Error ? error.message : String(error);
+      failures.push({ path: relative, error: reason });
+      emit({
+        phase: 'download',
+        slug,
+        version,
+        current: finishedFiles,
+        total: pending.length,
+        fileName: relative,
+        bytesDone: bytesSnapshot(),
+        bytesTotal: totalBytes,
+        message: `失败 ${failures.length} 个（${relative}）`,
+      });
+      if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+        throw new Error(
+          `连续 ${consecutiveFailures} 个文件都失败了，网络可能已经断开：${reason}`,
+        );
+      }
+      return;
+    }
+    consecutiveFailures = 0;
     activeBytes.delete(relative);
     finishedBytes += Math.max(0, file.size);
     finishedFiles += 1;
@@ -197,8 +242,32 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
   const bigFiles = pending.filter((file) => file.size >= BIG_FILE_BYTES);
   const smallFiles = pending.filter((file) => file.size < BIG_FILE_BYTES);
 
+  // 开下载前先看磁盘：753MB 的包落在只剩几百 MB 的盘上必然失败，
+  // 而失败报告的是 sha1 不匹配，很容易被当成网络问题。
+  const freeBytes = diskFreeBytes(target);
+  if (freeBytes !== null && freeBytes < totalBytes * 1.15 + 256 * 1024 * 1024) {
+    throw new Error(
+      `磁盘剩余空间不足：这个整合包还需要下载约 ${formatMb(totalBytes)}，` +
+        `而 ${path.parse(target).root} 只剩 ${formatMb(freeBytes)}。请先清理磁盘再重试。`,
+    );
+  }
+
   await runPool(smallFiles, DOWNLOAD_CONCURRENCY, downloadOne);
   await runPool(bigFiles, BIG_FILE_CONCURRENCY, downloadOne);
+
+  if (failures.length > 0) {
+    const detail = failures
+      .slice(0, 3)
+      .map((item) => `${item.path}（${item.error}）`)
+      .join('；');
+    const free = diskFreeBytes(target);
+    throw new Error(
+      `${failures.length} 个文件没有下载成功：${detail}` +
+        (failures.length > 3 ? ` 等 ${failures.length} 个` : '') +
+        (free !== null ? `｜${path.parse(target).root} 剩余 ${formatMb(free)}` : '') +
+        '。再点一次「更新」会跳过已完成的文件接着下。',
+    );
+  }
 
   emit({
     phase: 'cleanup',

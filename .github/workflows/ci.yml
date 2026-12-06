@@ -25,6 +25,11 @@ jobs:
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
 
+      # packages/* 之间靠 workspace 链接 + dist 里的 .d.ts 互相引用，
+      # 不先构建 shared 就直接 typecheck，其他包会找不到 @mclink/shared 的类型。
+      - name: 构建 shared
+        run: pnpm --filter @mclink/shared build
+
       - name: 类型检查
         run: pnpm typecheck
 

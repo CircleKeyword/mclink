@@ -244,8 +244,10 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
 
   // 开下载前先看磁盘：753MB 的包落在只剩几百 MB 的盘上必然失败，
   // 而失败报告的是 sha1 不匹配，很容易被当成网络问题。
+  // 余量按「本批要下的量 + 15%（至少 128MB）」算：只更新几个小文件时不该被要求留几百 MB。
   const freeBytes = diskFreeBytes(target);
-  if (freeBytes !== null && freeBytes < totalBytes * 1.15 + 256 * 1024 * 1024) {
+  const reserve = Math.max(128 * 1024 * 1024, totalBytes * 0.15);
+  if (freeBytes !== null && totalBytes > 0 && freeBytes < totalBytes + reserve) {
     throw new Error(
       `磁盘剩余空间不足：这个整合包还需要下载约 ${formatMb(totalBytes)}，` +
         `而 ${path.parse(target).root} 只剩 ${formatMb(freeBytes)}。请先清理磁盘再重试。`,

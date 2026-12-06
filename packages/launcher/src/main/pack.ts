@@ -14,7 +14,10 @@ const DOWNLOAD_CONCURRENCY = 8;
 /** 大文件（>=16MB）单独用低并发：几个 60~85MB 的 jar 若和几千个小文件抢 8 条连接，
  *  每条只能分到几百 KB/s，单文件要下好几分钟，一旦链路抖动就白下。低并发反而更快。 */
 const BIG_FILE_BYTES = 16 * 1024 * 1024;
-const BIG_FILE_CONCURRENCY = 3;
+// 大文件一律单连接：2026-12 有玩家报告「大小一模一样、sha1 却对不上」，
+// 三个大文件全中、小的全过。多路复用代理（加速器/机场）在大流量下会回填错位，
+// 字节数不变但内容乱掉，重试多少次都一样。并发降到 1 能绕开这类中间层。
+const BIG_FILE_CONCURRENCY = 1;
 /** 连续这么多个文件都失败就认为网络断了，直接中止，免得 4000 个文件挨个超时 */
 const MAX_CONSECUTIVE_FAILURES = 20;
 

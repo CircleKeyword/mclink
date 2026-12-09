@@ -314,10 +314,29 @@ export async function downloadFileByChunks(
   renameSync(tmp, dest);
 }
 
-export async function readJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`请求失败（HTTP ${response.status}）：${url}`);
-  return (await response.json()) as T;
+export async function readJson<T>(url: string, timeoutMs = 60_000): Promise<T> {
+  let host = url;
+  try {
+    host = new URL(url).host;
+  } catch {
+    /* 保持原样 */
+  }
+  let response: Response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  } catch (error) {
+    const name = (error as Error).name;
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      throw new Error(`${host} 在 ${Math.round(timeoutMs / 1000)} 秒内没有响应（网络不通或被限速）`);
+    }
+    throw new Error(`连接 ${host} 失败：${(error as Error).message}`);
+  }
+  if (!response.ok) throw new Error(`${host} 返回 HTTP ${response.status}`);
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    throw new Error(`${host} 返回的内容不是有效 JSON：${(error as Error).message}`);
+  }
 }
 
 export async function fileExists(filePath: string): Promise<boolean> {

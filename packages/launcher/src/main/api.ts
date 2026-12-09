@@ -44,7 +44,12 @@ export class ServerApi {
         const transportIssue =
           error instanceof TypeError ||
           /timeout|aborted|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|socket/i.test(`${message} ${name}`);
-        if (!transportIssue || attempt >= 3) throw error;
+        if (!transportIssue || attempt >= 3) {
+          if (name === 'TimeoutError' || /operation was aborted due to timeout/i.test(message)) {
+            throw new Error(`${this.baseUrl} 在 60 秒内没有响应，请检查网络或代理设置`);
+          }
+          throw error;
+        }
         await new Promise((resolve) => setTimeout(resolve, 800 * attempt));
       }
     }

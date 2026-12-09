@@ -709,13 +709,29 @@ export async function prepareGame(options: LaunchOptions): Promise<PreparedGame>
 async function latestLoaderVersion(type: LoaderType, minecraft: string): Promise<string> {
   if (type === 'vanilla') return '';
   if (type === 'forge') {
-    const xml = await downloadText(`${FORGE_MAVEN}/net/minecraftforge/forge/maven-metadata.xml`);
-    const versions = [...xml.matchAll(/<version>([^<]+)<\/version>/g)]
-      .map((match) => match[1] ?? '')
-      .filter((value) => value.startsWith(`${minecraft}-`) && !value.includes('-forge-'));
-    const last = versions.at(-1);
-    if (!last) throw new Error(`没有找到 ${minecraft} 可用的 Forge 版本`);
-    return last.slice(minecraft.length + 1);
+    // 优先走镜像：官方 maven 在国内常常 15 秒内连不回来，一超时整次启动就废。
+    const sources = [
+      mirrorUrl(`${FORGE_MAVEN}/net/minecraftforge/forge/maven-metadata.xml`),
+      `${FORGE_MAVEN}/net/minecraftforge/forge/maven-metadata.xml`,
+    ];
+    const errors: string[] = [];
+    for (const source of sources) {
+      try {
+        const xml = await downloadText(source, 20_000);
+        const versions = [...xml.matchAll(/<version>([^<]+)<\/version>/g)]
+          .map((match) => match[1] ?? '')
+          .filter((value) => value.startsWith(`${minecraft}-`) && !value.includes('-forge-'));
+        const last = versions.at(-1);
+        if (!last) throw new Error(`列表里没有 ${minecraft} 的版本`);
+        return last.slice(minecraft.length + 1);
+      } catch (error) {
+        errors.push(`${hostOf(source)}：${(error as Error).message}`);
+      }
+    }
+    throw new Error(
+      `无法自动确定 Forge 版本（整合包里没有填写）。` +
+        `可以请服主在后台「整合包管理」里把 Forge 版本补上，或在启动器设置里手动指定。\n${errors.join('\n')}`,
+    );
   }
   const list = await readJson<Array<{ version?: string; loader?: { version?: string } }>>(
     `https://meta.fabricmc.net/v2/versions/loader/${minecraft}`,
@@ -725,9 +741,26 @@ async function latestLoaderVersion(type: LoaderType, minecraft: string): Promise
   return first;
 }
 
-async function downloadText(url: string): Promise<string> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(`请求 ${url} 失败：HTTP ${response.status}`);
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+async function downloadText(url: string, timeoutMs = 15_000): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  } catch (error) {
+    const name = (error as Error).name;
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      throw new Error(`${hostOf(url)} 在 ${Math.round(timeoutMs / 1000)} 秒内没有响应（网络不通或被限速）`);
+    }
+    throw new Error(`连接 ${hostOf(url)} 失败：${(error as Error).message}`);
+  }
+  if (!response.ok) throw new Error(`${hostOf(url)} 返回 HTTP ${response.status}`);
   return await response.text();
 }
 

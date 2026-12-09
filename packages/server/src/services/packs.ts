@@ -246,7 +246,17 @@ export function getManifest(slug: string, version: string | null): PackManifest 
   }
   if (!row) throw notFound('该整合包版本不存在');
   if (row.published !== 1) throw notFound('该版本尚未发布');
-  return JSON.parse(row.manifest) as PackManifest;
+  const manifest = JSON.parse(row.manifest) as PackManifest;
+  // 版本快照里存的是发布当刻的加载器版本。后台改了整合包的 Forge/Fabric 版本后，
+  // 旧快照会一直把 null 或过期版本发给客户端（客户端拿 null 就得去联网探测，国内常常超时）。
+  // 所以这里用 packs 表里的当前值覆盖，让后台改动立刻生效。
+  return {
+    ...manifest,
+    pack: {
+      ...manifest.pack,
+      loader: { type: pack.loader_type, version: pack.loader_version },
+    },
+  };
 }
 
 const IGNORED_TOP_LEVEL = new Set(['__MACOSX']);

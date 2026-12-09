@@ -96,6 +96,8 @@ export interface LauncherApi {
   onSyncProgress(handler: (progress: SyncProgress) => void): () => void;
   onLaunchProgress(handler: (progress: LaunchProgress) => void): () => void;
   onGameLog(handler: (line: string) => void): () => void;
+  /** 登录/登出后触发：内嵌论坛要重新加载，否则还显示登录前的状态（会提示「请先登录」） */
+  onAuthChanged(handler: () => void): () => void;
 }
 
 declare global {

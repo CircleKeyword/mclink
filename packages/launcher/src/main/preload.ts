@@ -27,6 +27,7 @@ const api: LauncherApi = {
   onSyncProgress: (handler: (progress: SyncProgress) => void) => subscribe('pack:progress', handler),
   onLaunchProgress: (handler: (progress: LaunchProgress) => void) => subscribe('launch:progress', handler),
   onGameLog: (handler: (line: string) => void) => subscribe('game:log', handler),
+  onAuthChanged: (handler: () => void) => subscribe('auth:changed', handler),
 };
 
 contextBridge.exposeInMainWorld('mclink', api);

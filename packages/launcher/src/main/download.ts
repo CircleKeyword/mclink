@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import {
+  closeSync,
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -214,6 +225,93 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
     }
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+const CHUNK_TIMEOUT_MS = 120_000;
+const CHUNK_ATTEMPTS = 3;
+
+export interface ChunkPlan {
+  size: number;
+  chunkSize: number;
+  /** 每一块的 sha1，由服务端 /chunks 接口给出 */
+  hashes: string[];
+}
+
+/** 分块下载：每块收完就地校验，只重下被改坏的那几 MB。
+ *  用于「整文件长度正确、内容不对」的场景——网络中间层（游戏加速器、透明代理、
+ *  带内容改写能力的安全软件）会稳定地改掉其中几段，整文件重下多少次都是同一个坏结果，
+ *  但按块下就能定位到具体偏移，并且大概率能靠重下拿回正确字节。 */
+export async function downloadFileByChunks(
+  url: string,
+  dest: string,
+  options: DownloadOptions & { plan: ChunkPlan },
+): Promise<void> {
+  const { plan } = options;
+  if (plan.hashes.length === 0) throw new Error('分块清单为空');
+  const tmp = `${dest}.part`;
+  ensureDir(path.dirname(dest));
+  await removeQuietly(tmp);
+  const fd = openSync(tmp, 'w');
+  let done = 0;
+  try {
+    for (let index = 0; index < plan.hashes.length; index += 1) {
+      const start = index * plan.chunkSize;
+      const end = Math.min(start + plan.chunkSize, plan.size) - 1;
+      const length = end - start + 1;
+      const expected = (plan.hashes[index] ?? '').toLowerCase();
+      let buffer: Buffer | null = null;
+      let lastMessage = '';
+      for (let attempt = 1; attempt <= CHUNK_ATTEMPTS; attempt += 1) {
+        try {
+          const response = await fetch(url, {
+            headers: { Range: `bytes=${start}-${end}` },
+            signal: AbortSignal.timeout(CHUNK_TIMEOUT_MS),
+          });
+          if (response.status !== 206) {
+            throw new Error(
+              `下载服务器没有按分段返回（HTTP ${response.status}），可能被中间代理缓存了整文件`,
+            );
+          }
+          const bytes = Buffer.from(await response.arrayBuffer());
+          if (bytes.length !== length) {
+            throw new Error(`只收到 ${bytes.length} 字节，应为 ${length}`);
+          }
+          const actual = createHash('sha1').update(bytes).digest('hex');
+          if (expected && actual !== expected) {
+            throw new Error(`校验不一致（期望 ${expected.slice(0, 12)}…，实际 ${actual.slice(0, 12)}…）`);
+          }
+          buffer = bytes;
+          break;
+        } catch (error) {
+          lastMessage = error instanceof Error ? error.message : String(error);
+        }
+      }
+      if (!buffer) {
+        await removeQuietly(tmp);
+        throw new Error(
+          `文件第 ${index + 1} 块连续 ${CHUNK_ATTEMPTS} 次校验失败（偏移 ${start} 字节）：${lastMessage}。` +
+            `字节数是对的、内容每次都不一样，基本可以确定是加速器 / 代理 / 杀毒软件在改写数据——` +
+            `把游戏加速器关掉，或把本目录加入杀软白名单，再点一次「更新」。`,
+        );
+      }
+      writeSync(fd, buffer, 0, buffer.length, start);
+      done += buffer.length;
+      options.onProgress?.(done, plan.size);
+    }
+  } finally {
+    closeSync(fd);
+  }
+
+  const actual = await fileSha1(tmp);
+  if (options.sha1 && actual.toLowerCase() !== options.sha1.toLowerCase()) {
+    await removeQuietly(tmp);
+    throw new Error(
+      `每块都校验通过，但拼起来的整文件 sha1 不对（期望 ${options.sha1.slice(0, 12)}…，实际 ${actual.slice(0, 12)}…）。` +
+        `多半是磁盘写坏了，换一个安装目录再试。`,
+    );
+  }
+  await removeQuietly(dest);
+  renameSync(tmp, dest);
 }
 
 export async function readJson<T>(url: string): Promise<T> {

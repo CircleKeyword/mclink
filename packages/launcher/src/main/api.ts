@@ -80,6 +80,19 @@ export class ServerApi {
     return this.request<PackManifest>(`/api/packs/${encodeURIComponent(slug)}/manifest${query}`);
   }
 
+  /** 单文件的分块 sha1 清单，用于「下完一块验一块」 */
+  getFileChunks(
+    slug: string,
+    version: string,
+    filePath: string,
+    chunkSize: number,
+  ): Promise<{ path: string; size: number; chunkSize: number; chunks: string[] }> {
+    const query = new URLSearchParams({ path: filePath, size: String(chunkSize) });
+    return this.request<{ path: string; size: number; chunkSize: number; chunks: string[] }>(
+      `/api/packs/${encodeURIComponent(slug)}/versions/${encodeURIComponent(version)}/chunks?${query.toString()}`,
+    );
+  }
+
   getMcSession(token: string): Promise<McSession> {
     return this.request<McSession>('/api/mc/token', { method: 'POST', body: '{}' }, token);
   }

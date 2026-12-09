@@ -177,6 +177,64 @@ export function deletePack(id: number): void {
   fs.rmSync(packDir(pack.slug), { recursive: true, force: true });
 }
 
+/**
+ * 分块哈希：给启动器做「块级校验 + 坏块重下」用。
+ * 玩家的加速器/代理有时会改写整段数据（长度不变、内容不同），整文件重下也救不回来；
+ * 有了块哈希，启动器只重下坏掉的那几 MB，并且能报出具体偏移。
+ */
+const CHUNK_CACHE = new Map<string, { key: string; hashes: string[] }>();
+const CHUNK_CACHE_LIMIT = 200;
+
+export interface FileChunks {
+  path: string;
+  size: number;
+  chunkSize: number;
+  chunks: string[];
+}
+
+export function getFileChunks(
+  slug: string,
+  version: string | null,
+  filePath: string,
+  chunkSize: number,
+): FileChunks {
+  const manifest = getManifest(slug, version);
+  const file = manifest.files.find((item) => item.path === filePath);
+  if (!file) throw notFound('整合包里没有这个文件');
+  const dir = versionDir(slug, manifest.pack.version);
+  const abs = resolveInside(dir, filePath);
+  if (!fs.existsSync(abs)) throw notFound('该文件在服务器上已丢失');
+  const stat = fs.statSync(abs);
+  if (stat.size !== file.size) throw conflict('服务器上的文件大小与清单不一致，请重新上传该版本');
+
+  const cacheKey = `${manifest.pack.version}|${filePath}|${chunkSize}`;
+  const stamp = `${stat.size}|${stat.mtimeMs}`;
+  const cached = CHUNK_CACHE.get(cacheKey);
+  if (cached && cached.key === stamp) {
+    return { path: filePath, size: stat.size, chunkSize, chunks: cached.hashes };
+  }
+
+  const buffers: string[] = [];
+  const fd = fs.openSync(abs, 'r');
+  try {
+    for (let offset = 0; offset < stat.size; offset += chunkSize) {
+      const length = Math.min(chunkSize, stat.size - offset);
+      const buffer = Buffer.allocUnsafe(length);
+      const read = fs.readSync(fd, buffer, 0, length, offset);
+      buffers.push(sha1Hex(buffer.subarray(0, read)));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  if (CHUNK_CACHE.size >= CHUNK_CACHE_LIMIT) {
+    const oldest = CHUNK_CACHE.keys().next().value;
+    if (oldest !== undefined) CHUNK_CACHE.delete(oldest);
+  }
+  CHUNK_CACHE.set(cacheKey, { key: stamp, hashes: buffers });
+  return { path: filePath, size: stat.size, chunkSize, chunks: buffers };
+}
+
 export function getManifest(slug: string, version: string | null): PackManifest {
   const pack = getPackBySlug(slug);
   if (!pack) throw notFound('整合包不存在');

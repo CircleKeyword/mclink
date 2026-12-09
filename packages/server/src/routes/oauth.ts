@@ -51,8 +51,12 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
     const user = optionalAuth(request);
     if (!user) {
       const accept = typeof request.headers.accept === 'string' ? request.headers.accept : '';
-      if (accept.includes('text/html')) {
-        // 浏览器直接打开授权页：跳到登录页，登录后再回到授权
+      const agent = typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : '';
+      // 浏览器打开授权页时直接跳登录，别给用户看一段 JSON。
+      // 只看 Accept 不够：部分浏览器/系统「打开链接」发的是 `*/*`，那样会落到 401 分支，
+      // 玩家登录完看到的是一行「请先登录」，看起来就像登录没生效。
+      const looksLikeBrowser = accept.includes('text/html') || /Mozilla|Chrome|Chromium|Safari|Firefox|Edg|OPR/i.test(agent);
+      if (looksLikeBrowser) {
         const next = request.url.replace(/^\/+/, '/');
         return reply.code(302).header('location', `/login?next=${encodeURIComponent(next)}`).send();
       }

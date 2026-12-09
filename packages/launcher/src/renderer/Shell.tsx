@@ -8,7 +8,7 @@ import {
   SettingOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppState, LocalPackState } from '../shared/ipc';
 import { PackPanel } from './PackPanel';
 
@@ -31,6 +31,14 @@ export function Shell(props: {
   const viewRef = useRef<ForumView | null>(null);
   const brand = props.state.config?.branding;
   const forumUrl = props.state.config ? `${props.state.config.server.publicUrl.replace(/\/+$/, '')}/forum` : '';
+  // 登录状态一变就换 key，让 webview 整块重建：内嵌页面不会因为 cookie 变了自己刷新，
+  // 不重建就会出现「刚登录完，论坛还当你是游客，点发帖被回一句请先登录」。
+  const [authEpoch, setAuthEpoch] = useState(0);
+
+  useEffect(() => {
+    const off = window.mclink.onAuthChanged(() => setAuthEpoch((value) => value + 1));
+    return off;
+  }, []);
 
   const logout = () => {
     modal.confirm({
@@ -104,6 +112,7 @@ export function Shell(props: {
         <div className="mclink-forum">
           {forumUrl ? (
             <webview
+              key={`forum-${authEpoch}`}
               ref={(element) => {
                 viewRef.current = element as unknown as ForumView | null;
               }}

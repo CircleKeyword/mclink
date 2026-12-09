@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isSafeRelativePath, type PackManifest } from '@mclink/shared';
 import type { LocalPackState, SyncProgress, SyncResult } from '../shared/ipc.js';
 import { ServerApi } from './api.js';
-import { downloadFile, ensureDir, matchesSha1 } from './download.js';
+import { downloadFile, downloadFileByChunks, ensureDir, matchesSha1 } from './download.js';
 
 const STATE_FILE = 'mclink-pack.json';
 
@@ -14,6 +14,8 @@ const DOWNLOAD_CONCURRENCY = 8;
 /** 大文件（>=16MB）单独用低并发：几个 60~85MB 的 jar 若和几千个小文件抢 8 条连接，
  *  每条只能分到几百 KB/s，单文件要下好几分钟，一旦链路抖动就白下。低并发反而更快。 */
 const BIG_FILE_BYTES = 16 * 1024 * 1024;
+/** 分块大小：4 MB，一块失败只重下这一块 */
+const CHUNK_SIZE = 4 * 1024 * 1024;
 // 大文件一律单连接：2026-12 有玩家报告「大小一模一样、sha1 却对不上」，
 // 三个大文件全中、小的全过。多路复用代理（加速器/机场）在大流量下会回填错位，
 // 字节数不变但内容乱掉，重试多少次都一样。并发降到 1 能绕开这类中间层。
@@ -181,27 +183,53 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
       message: `下载 ${finishedFiles}/${pending.length}`,
     });
     try {
-      await downloadFile(api.absolute(file.url), localPath, {
-        sha1: file.sha1,
-        size: file.size,
-        onProgress: (done) => {
-          activeBytes.set(relative, done);
-          emit({
-            phase: 'download',
-            slug,
-            version,
-            current: finishedFiles,
-            total: pending.length,
-            fileName: relative,
-            bytesDone: bytesSnapshot(),
-            bytesTotal: totalBytes,
-            message: `下载 ${finishedFiles}/${pending.length}`,
+      const downloadUrl = api.absolute(file.url);
+      const progress = (done: number) => {
+        activeBytes.set(relative, done);
+        emit({
+          phase: 'download',
+          slug,
+          version,
+          current: finishedFiles,
+          total: pending.length,
+          fileName: relative,
+          bytesDone: bytesSnapshot(),
+          bytesTotal: totalBytes,
+          message: `下载 ${finishedFiles}/${pending.length}`,
+        });
+      };
+      // 大文件走分块：先问服务端要每块的 sha1，下一块验一块，只重下被改写的那几 MB。
+      // 整文件重下对「加速器/代理稳定改写某几段」完全无效（长度对、内容错），分块才能定位并自愈。
+      if (file.size >= BIG_FILE_BYTES) {
+        try {
+          const plan = await api.getFileChunks(slug, version, relative, CHUNK_SIZE);
+          await downloadFileByChunks(downloadUrl, localPath, {
+            sha1: file.sha1,
+            size: file.size,
+            plan: { size: plan.size, chunkSize: plan.chunkSize, hashes: plan.chunks },
+            onProgress: (done) => progress(done),
           });
-        },
-      });
+        } catch (chunkError) {
+          // 老服务端没有 /chunks 接口（404）、或分段下载被中间代理拒绝时，退回整文件下载
+          const message = chunkError instanceof Error ? chunkError.message : String(chunkError);
+          if (/404|没有这个接口|不支持分段|没有按分段/.test(message)) {
+            await downloadFile(downloadUrl, localPath, {
+              sha1: file.sha1,
+              size: file.size,
+              onProgress: (done) => progress(done),
+            });
+          } else {
+            throw chunkError;
+          }
+        }
+      } else {
+        await downloadFile(downloadUrl, localPath, {
+          sha1: file.sha1,
+          size: file.size,
+          onProgress: (done) => progress(done),
+        });
+      }
     } catch (error) {
-      // 单个文件失败不再整锅端：先把能下的下完，最后统一报「哪几个没成功」。
-      // 否则一个 84MB 的 jar 抽风，4000 多个小文件白下。
       activeBytes.delete(relative);
       consecutiveFailures += 1;
       const reason = error instanceof Error ? error.message : String(error);

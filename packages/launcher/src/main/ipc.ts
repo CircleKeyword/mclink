@@ -156,6 +156,9 @@ export function registerIpc(): void {
     runtime.account = account;
     saveAccount(account);
     await applyForumCookie();
+    // 通知渲染层重建内嵌论坛：webview 里的页面不会因为 cookie 变化自己刷新，
+    // 不重建的话玩家登录完点发帖仍会被判「未登录」。
+    runtime.window?.webContents.send('auth:changed');
     return account;
   });
 
@@ -163,6 +166,7 @@ export function registerIpc(): void {
     runtime.account = null;
     saveAccount(null);
     await applyForumCookie();
+    runtime.window?.webContents.send('auth:changed');
     return buildState();
   });
 

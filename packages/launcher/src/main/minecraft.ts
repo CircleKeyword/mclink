@@ -368,7 +368,17 @@ async function loadForgeProfile(
 ): Promise<VersionJson> {
   const id = forgeVersionId(minecraft, forgeVersion);
   const jsonPath = path.join(options.installDir, 'versions', id, `${id}.json`);
-  if (!existsSync(jsonPath)) {
+  const patchedJar = path.join(
+    options.installDir,
+    'libraries',
+    'net',
+    'minecraftforge',
+    'forge',
+    `${minecraft}-${forgeVersion}`,
+    `forge-${minecraft}-${forgeVersion}-client.jar`,
+  );
+  // 上一次装到一半（json 在、patched jar 没生成）时不能信任 json，否则会跳过安装直接启动然后崩
+  if (!existsSync(jsonPath) || !existsSync(patchedJar)) {
     const cacheDir = path.join(options.installDir, 'cache');
     ensureDir(cacheDir);
     const installerPath = path.join(cacheDir, `forge-${minecraft}-${forgeVersion}-installer.jar`);
@@ -387,6 +397,7 @@ async function loadForgeProfile(
 
     emit(options, 'prepare', 7, '安装 Forge（首次需要一两分钟）…');
     const java = await resolveJava(Math.max(options.javaMajor, 8), options.javaPath);
+    await prefetchForgeLibraries(options, installerPath, options.installDir);
     await runInstaller(java.path, installerPath, options.installDir, options);
   }
 
@@ -419,21 +430,133 @@ async function ensureForgeInstaller(options: LaunchOptions, officialUrl: string,
   }
 
   emit(options, 'prepare', 6, '下载 Forge 安装器…');
+  // 拿到官方 sha1 才敢用镜像（镜像曾经给过「长度一样、内容不同」的坏包）；
+  // 拿不到 sha1 就老老实实走官方源，宁可慢也不能装坏。
+  const sources = expected ? [mirrorUrl(officialUrl), officialUrl] : [officialUrl];
+  let lastError: unknown = null;
+  for (const url of sources) {
+    try {
+      await downloadFile(url, installerPath, {
+        sha1: expected ?? undefined,
+        onProgress: (done, total) => {
+          if (total > 0) emit(options, 'prepare', 6, `下载 Forge 安装器 ${Math.round((done / total) * 100)}%`);
+        },
+      });
+      return;
+    } catch (error) {
+      lastError = error;
+      rmSync(installerPath, { force: true });
+      options.onLog?.(`[MCLink] ${url} 下载 Forge 安装器失败（${(error as Error).message}），换下一个源\n`);
+    }
+  }
+  throw new Error(`下载 Forge 安装器失败：${(lastError as Error)?.message ?? '未知错误'}`);
+}
+
+/** 把 Maven 坐标（group:artifact:version[:classifier][@ext]）转成库内相对路径。 */
+function mavenPathFromName(name: string): string {
+  const [coord = '', ext = 'jar'] = name.split('@');
+  const [group = '', artifact = '', version = '', classifier] = coord.split(':');
+  const segments = group.split('.').filter(Boolean);
+  const file = classifier ? `${artifact}-${version}-${classifier}.${ext}` : `${artifact}-${version}.${ext}`;
+  return [...segments, artifact, version, file].join('/');
+}
+
+/**
+ * Forge 安装器会把 install_profile.json 里那 36 个库从 maven.minecraftforge.net 现下，
+ * 加起来约 10MB、单连接只有 0.4MB/s 上下——玩家看到「安装 Forge（首次需要一两分钟）」
+ * 这个进度条几分钟不动，就会以为装死了。
+ *
+ * 安装器判定「已存在」的规则是文件在 + sha1 对得上，所以这里先用 BMCLAPI 把库备好
+ * （同一批文件实测 3.3MB/s，快七倍），它就会直接跳过下载只跑 processors。
+ */
+async function prefetchForgeLibraries(
+  options: LaunchOptions,
+  installerPath: string,
+  installDir: string,
+): Promise<void> {
+  type Artifact = { path?: string; url?: string; sha1?: string; size?: number };
+  type LibraryList = Array<{ name?: string; downloads?: { artifact?: Artifact } }>;
+
+  const lists: LibraryList[] = [];
   try {
-    await downloadFile(officialUrl, installerPath, {
-      sha1: expected ?? undefined,
-      onProgress: (done, total) => {
-        if (total > 0) emit(options, 'prepare', 6, `下载 Forge 安装器 ${Math.round((done / total) * 100)}%`);
-      },
-    });
+    const zip = new AdmZip(installerPath);
+    const profileEntry = zip.getEntry('install_profile.json');
+    if (profileEntry) {
+      const profile = JSON.parse(profileEntry.getData().toString('utf8')) as { libraries?: LibraryList };
+      if (profile.libraries) lists.push(profile.libraries);
+    }
+    // 安装器除了装自己的 36 个工具库，还会下 version.json 里那 29 个运行时库，
+    // 两批都在 maven.minecraftforge.net 上，一起备好才能真正省掉这一步。
+    const versionEntry = zip.getEntry('version.json');
+    if (versionEntry) {
+      const embedded = JSON.parse(versionEntry.getData().toString('utf8')) as { libraries?: LibraryList };
+      if (embedded.libraries) lists.push(embedded.libraries);
+    }
   } catch (error) {
-    options.onLog?.(`[MCLink] 官方源下载 Forge 安装器失败（${(error as Error).message}），改用镜像\n`);
-    rmSync(installerPath, { force: true });
-    await downloadFile(mirrorUrl(officialUrl), installerPath, {});
+    options.onLog?.(`[MCLink] 读取 Forge 安装清单失败，跳过运行库预下载：${(error as Error).message}\n`);
+    return;
+  }
+  if (lists.length === 0) return;
+
+  const librariesDir = path.join(installDir, 'libraries');
+  ensureDir(librariesDir);
+
+  const pending: Array<{ url: string; relative: string; sha1?: string; size?: number }> = [];
+  const seen = new Set<string>();
+  for (const list of lists) {
+    for (const library of list) {
+      const artifact = library.downloads?.artifact;
+      const url = artifact?.url;
+      if (!url) continue;
+      const relative = (artifact?.path ?? mavenPathFromName(library.name ?? '')).replace(/\\/g, '/');
+      if (!relative || seen.has(relative)) continue;
+      // patched client/server jar 由安装器的 processors 现场生成，maven 上本来就没有
+      if (/-client\.jar$|-server\.jar$/.test(relative)) continue;
+      seen.add(relative);
+      if (existsSync(path.join(librariesDir, relative))) continue;
+      pending.push({ url, relative, sha1: artifact?.sha1, size: artifact?.size });
+    }
+  }
+  if (pending.length === 0) return;
+
+  emit(options, 'prepare', 7, `准备 Forge 运行库 0/${pending.length}`);
+  let done = 0;
+  const failures: string[] = [];
+  let cursor = 0;
+
+  const worker = async (): Promise<void> => {
+    while (cursor < pending.length) {
+      const index = cursor;
+      cursor += 1;
+      const item = pending[index];
+      if (!item) continue;
+      const target = path.join(librariesDir, item.relative);
+      try {
+        ensureDir(path.dirname(target));
+        await downloadFile(mirrorUrl(item.url), target, { sha1: item.sha1, size: item.size });
+      } catch (error) {
+        failures.push(`${path.basename(item.relative)}: ${(error as Error).message}`);
+      }
+      done += 1;
+      if (done % 4 === 0 || done === pending.length) {
+        emit(options, 'prepare', 7, `准备 Forge 运行库 ${done}/${pending.length}`);
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(8, pending.length) }, worker));
+
+  if (failures.length > 0) {
+    options.onLog?.(
+      `[MCLink] 有 ${failures.length} 个 Forge 运行库没下下来，交给安装器自己下：${failures.slice(0, 3).join('；')}\n`,
+    );
   }
 }
 
-function runInstaller(  javaPath: string,
+const INSTALLER_IDLE_LIMIT_MS = 240_000;
+
+function runInstaller(
+  javaPath: string,
   installerPath: string,
   targetDir: string,
   options: LaunchOptions,
@@ -444,17 +567,48 @@ function runInstaller(  javaPath: string,
       windowsHide: true,
     });
     let output = '';
-    child.stdout?.on('data', (chunk: Buffer) => {
-      output += chunk.toString('utf8');
-      if (output.length > 20000) output = output.slice(-10000);
+    let lastOutputAt = Date.now();
+    let settled = false;
+
+    const timer = setInterval(() => {
+      if (settled) return;
+      if (Date.now() - lastOutputAt > INSTALLER_IDLE_LIMIT_MS) {
+        settled = true;
+        clearInterval(timer);
+        child.kill();
+        reject(
+          new Error(
+            `Forge 安装器 ${Math.round(INSTALLER_IDLE_LIMIT_MS / 1000)} 秒没有任何输出，可能卡在下载运行库。` +
+              '检查网络后重试；也可以换一个整合包版本。',
+          ),
+        );
+      }
+    }, 5000);
+
+    const push = (text: string): void => {
+      lastOutputAt = Date.now();
+      output += text;
+      if (output.length > 60000) output = output.slice(-30000);
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (trimmed && !trimmed.startsWith('[')) options.onLog?.(`[forge] ${trimmed}\n`);
+      }
+    };
+
+    child.stdout?.on('data', (chunk: Buffer) => push(chunk.toString('utf8')));
+    child.stderr?.on('data', (chunk: Buffer) => push(chunk.toString('utf8')));
+    child.on('error', (error) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(timer);
+      reject(error);
     });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      output += chunk.toString('utf8');
-    });
-    child.on('error', reject);
     child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(timer);
       if (code === 0) resolve();
-      else reject(new Error(`Forge 安装器退出码 ${code}：${output.trim().split('\n').slice(-6).join(' | ')}`));
+      else reject(new Error(`Forge 安装器退出码 ${code}：${output.trim().split('\n').slice(-8).join(' | ')}`));
     });
   });
 }

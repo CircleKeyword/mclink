@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t d">
+  <title id="t">MCLink mark</title><desc id="d">A block-built M linked to a C.</desc>
+  <rect x="18" y="18" width="476" height="476" rx="54" fill="#171c1a"/>
+  <g fill="#f0ede4">
+    <path d="M88 352V160h46l44 75 44-75h46v192h-48V241l-42 68-42-68v111z"/>
+    <path d="M390 211c-11-12-25-18-41-18-28 0-46 21-46 55s18 55 46 55c17 0 31-7 43-20l30 32c-18 22-44 34-76 34-57 0-94-41-94-101s37-101 94-101c30 0 55 11 73 31z"/>
+  </g>
+  <path d="M88 389h292" fill="none" stroke="#e15b43" stroke-width="12" stroke-linecap="square"/>
+</svg>

@@ -81,6 +81,13 @@ body {
   background: linear-gradient(135deg, #13c2c2, #08979c);
 }
 
+.mclink-onboarding-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
 .mclink-body {
   flex: 1;
   min-height: 0;

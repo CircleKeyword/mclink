@@ -11,6 +11,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import type { AppState, LocalPackState } from '../shared/ipc';
 import { PackPanel } from './PackPanel';
+import mclinkLogo from './assets/logo-mclink.svg';
 
 const { Text } = Typography;
 
@@ -60,7 +61,7 @@ export function Shell(props: {
     <div className="mclink-shell">
       <div className="mclink-header">
         <div className="mclink-brand">
-          {brand?.logoUrl ? <img src={brand.logoUrl} alt="" /> : <div className="mclink-brand-mark">M</div>}
+          {brand?.logoUrl ? <img src={brand.logoUrl} alt="" /> : <img src={mclinkLogo} alt="MCLink" />}
           <span>{brand?.launcherName ?? 'MCLink 启动器'}</span>
         </div>
         <Tag color="cyan" style={{ marginInlineEnd: 0 }}>

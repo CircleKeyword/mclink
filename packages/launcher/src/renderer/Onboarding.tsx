@@ -1,7 +1,8 @@
-﻿import { App as AntApp, Button, Card, Form, Input, Result, Space, Tag, Typography } from 'antd';
+import { App as AntApp, Button, Card, Form, Input, Result, Space, Tag, Typography } from 'antd';
 import { CloudServerOutlined, LoginOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import type { AppState } from '../shared/ipc';
+import mclinkLogo from './assets/logo-mclink.svg';
 
 const { Paragraph, Text, Title } = Typography;
 
@@ -104,7 +105,7 @@ export function LoginCard(props: {
       <Card className="card" style={{ maxWidth: 520 }}>
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <div className="mclink-brand" style={{ fontSize: 18 }}>
-            <div className="mclink-brand-mark">M</div>
+            <img src={mclinkLogo} alt="MCLink" className="mclink-onboarding-logo" />
             {brand?.launcherName ?? 'MCLink 启动器'}
           </div>
           <Paragraph type="secondary" style={{ marginBottom: 8 }}>

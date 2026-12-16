@@ -42,7 +42,7 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
       token_endpoint: `${base}/api/oauth/token`,
       scopes_supported: ['openid', 'profile', 'mc', 'forum'],
       response_types_supported: ['code'],
-      code_challenge_methods_supported: ['S256', 'plain'],
+      code_challenge_methods_supported: ['S256'],
     };
   });
 
@@ -76,6 +76,16 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
       throw badRequest('仅支持 response_type=code');
     }
 
+    if (typeof query.state !== 'string' || !/^[A-Za-z0-9_-]{16,256}$/.test(query.state)) {
+      throw badRequest('缺少有效的 OAuth state');
+    }
+    if (
+      query.code_challenge_method !== 'S256' ||
+      typeof query.code_challenge !== 'string' ||
+      !/^[A-Za-z0-9_-]{43}$/.test(query.code_challenge)
+    ) {
+      throw badRequest('必须使用有效的 PKCE S256');
+    }
     const scope = assertScope(query.scope ?? 'openid profile mc forum').join(' ');
     const code = createAuthorizationCode({
       clientId,

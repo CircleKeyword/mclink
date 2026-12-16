@@ -9,6 +9,17 @@ import { resolveJava } from './java.js';
 
 const BMCLAPI = 'https://bmclapi2.bangbang93.com';
 
+async function fileMatches(file: string, sha1?: string, size?: number): Promise<boolean> {
+  try {
+    const stat = await import('node:fs/promises').then(({ stat }) => stat(file));
+    if (size !== undefined && stat.size !== size) return false;
+    if (sha1 && await fileSha1(file) !== sha1.toLowerCase()) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface Rule {
   action: 'allow' | 'disallow';
   os?: { name?: string; arch?: string; version?: string };
@@ -193,10 +204,13 @@ async function downloadLibraries(options: LaunchOptions, libraries: LibraryEntry
     const target = path.join(libRoot, relative);
     const url = libraryUrl(library);
     try {
-      await downloadFile(url, target, { sha1: library.downloads?.artifact?.sha1 });
+      const artifact = library.downloads?.artifact;
+      if (!(existsSync(target) && (await fileMatches(target, artifact?.sha1, artifact?.size)))) {
+        await downloadFile(url, target, { sha1: artifact?.sha1, size: artifact?.size });
+      }
       classpath.push(target);
     } catch (error) {
-      options.onLog?.(`[MCLink] 跳过库 ${name}：${error instanceof Error ? error.message : String(error)}\n`);
+      throw new Error(`必需运行库下载失败：${name}（${error instanceof Error ? error.message : String(error)}）`);
     }
 
     const classifier = nativesClassifier(library);
@@ -266,7 +280,7 @@ async function downloadAssets(options: LaunchOptions, versionJson: VersionJson):
     const hash = object.hash;
     const sub = hash.slice(0, 2);
     const target = path.join(objectsDir, sub, hash);
-    if (!existsSync(target)) {
+    if (!(existsSync(target) && await fileMatches(target, hash, object.size))) {
       await downloadFile(`${BMCLAPI}/assets/${sub}/${hash}`, target, { sha1: hash, size: object.size });
     }
     if (index.virtual || index.map_to_resources) {
@@ -513,7 +527,8 @@ async function prefetchForgeLibraries(
       // patched client/server jar 由安装器的 processors 现场生成，maven 上本来就没有
       if (/-client\.jar$|-server\.jar$/.test(relative)) continue;
       seen.add(relative);
-      if (existsSync(path.join(librariesDir, relative))) continue;
+      const target = path.join(librariesDir, relative);
+      if (existsSync(target) && await fileMatches(target, artifact?.sha1, artifact?.size)) continue;
       pending.push({ url, relative, sha1: artifact?.sha1, size: artifact?.size });
     }
   }

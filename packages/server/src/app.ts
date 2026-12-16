@@ -43,13 +43,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   const app = Fastify({
     logger: false,
-    trustProxy: true,
+    trustProxy: process.env.MCLINK_TRUST_PROXY
+      ? process.env.MCLINK_TRUST_PROXY.split(',').map((entry) => entry.trim()).filter(Boolean)
+      : false,
     bodyLimit: 4 * 1024 * 1024,
   });
 
   await app.register(cookie);
   await app.register(cors, {
-    origin: true,
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      try {
+        const requestOrigin = new URL(origin).origin;
+        const configuredOrigin = new URL(getConfig().site.publicUrl).origin;
+        callback(null, requestOrigin === configuredOrigin);
+      } catch {
+        callback(null, false);
+      }
+    },
     credentials: true,
     exposedHeaders: ['x-request-id'],
   });

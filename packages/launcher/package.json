@@ -1,6 +1,6 @@
 {
   "name": "@mclink/launcher",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "private": true,
   "description": "MCLink 客户端启动器：左侧论坛、右侧整合包、一键进入服务器",
   "author": "MCLink contributors <noreply@mclink.io>",
@@ -27,7 +27,8 @@
   },
   "dependencies": {
     "@mclink/shared": "workspace:*",
-    "adm-zip": "^0.5.16"
+    "adm-zip": "^0.5.16",
+    "electron-updater": "6.3.9"
   },
   "devDependencies": {
     "@ant-design/icons": "^5.5.1",

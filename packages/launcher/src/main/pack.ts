@@ -106,7 +106,21 @@ export function readLocalPack(installDir: string, slug: string): LocalPackState 
 }
 
 /** 按 manifest 做增量同步：sha1 不同的文件重新下载，清单外文件删除 */
+const activeSyncs = new Set<string>();
+
 export async function syncPack(api: ServerApi, options: SyncOptions): Promise<SyncResult> {
+  const { slug, installDir, onProgress } = options;
+  const lockKey = path.resolve(packDir(installDir, slug)).toLowerCase();
+  if (activeSyncs.has(lockKey)) throw new Error(`整合包 ${slug} 正在同步，请稍后再试`);
+  activeSyncs.add(lockKey);
+  try {
+    return await syncPackLocked(api, options);
+  } finally {
+    activeSyncs.delete(lockKey);
+  }
+}
+
+async function syncPackLocked(api: ServerApi, options: SyncOptions): Promise<SyncResult> {
   const { slug, installDir, onProgress } = options;
   const emit = (progress: SyncProgress) => onProgress?.(progress);
   const target = packDir(installDir, slug);
@@ -140,7 +154,7 @@ export async function syncPack(api: ServerApi, options: SyncOptions): Promise<Sy
     }
     const relative = file.path.replace(/\\/g, '/');
     expected.add(relative);
-    const ok = await matchesSha1(path.join(target, relative), file.sha1);
+    const ok = await matchesSha1(path.join(target, relative), file.sha1, file.size);
     verified += 1;
     if (!ok) pending.push(file);
     emit({

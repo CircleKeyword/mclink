@@ -7,6 +7,7 @@ import {
   mkdirSync,
   openSync,
   renameSync,
+  readSync,
   statSync,
   unlinkSync,
   writeSync,
@@ -30,10 +31,15 @@ export function fileSha1(filePath: string): Promise<string> {
   });
 }
 
-export async function matchesSha1(filePath: string, sha1: string | undefined): Promise<boolean> {
-  if (!sha1) return existsSync(filePath) && statSync(filePath).size > 0;
+export async function matchesSha1(filePath: string, sha1: string | undefined, expectedSize?: number): Promise<boolean> {
+  if (!sha1) {
+    if (!existsSync(filePath)) return false;
+    const actualSize = statSync(filePath).size;
+    return actualSize > 0 && (expectedSize === undefined || actualSize === expectedSize);
+  }
   if (!existsSync(filePath)) return false;
   try {
+    if (expectedSize !== undefined && statSync(filePath).size !== expectedSize) return false;
     const actual = await fileSha1(filePath);
     return actual.toLowerCase() === sha1.toLowerCase();
   } catch {
@@ -154,6 +160,25 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
       }
       let total = options.size ?? 0;
       const contentRange = response.headers.get('content-range');
+      if (response.status === 206) {
+        const rangeMatch = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange ?? '');
+        const start = Number(rangeMatch?.[1]);
+        const end = Number(rangeMatch?.[2]);
+        const rangeTotal = rangeMatch?.[3];
+        const invalidRange =
+          !rangeMatch ||
+          start !== startAt ||
+          end < startAt ||
+          (rangeTotal !== '*' && total > 0 && Number(rangeTotal) !== total) ||
+          (rangeTotal !== '*' && end >= Number(rangeTotal));
+        if (invalidRange) {
+          await response.body.cancel();
+          await removeQuietly(tmp);
+          startAt = 0;
+          forceClean = true;
+          throw new Error(`续传响应 Content-Range 无效：${contentRange ?? '缺失'}`);
+        }
+      }
       if (contentRange) {
         const match = /\/(\d+)$/.exec(contentRange);
         if (match) total = Number(match[1]);
@@ -247,17 +272,48 @@ export async function downloadFileByChunks(
   options: DownloadOptions & { plan: ChunkPlan },
 ): Promise<void> {
   const { plan } = options;
-  if (plan.hashes.length === 0) throw new Error('分块清单为空');
+  if (!Number.isSafeInteger(plan.size) || plan.size <= 0 || !Number.isSafeInteger(plan.chunkSize) || plan.chunkSize <= 0) {
+    throw new Error('分块清单中的文件大小或块大小无效');
+  }
+  const expectedChunks = Math.ceil(plan.size / plan.chunkSize);
+  if (plan.hashes.length !== expectedChunks || plan.hashes.some((hash) => !/^[a-f0-9]{40}$/i.test(hash))) {
+    throw new Error('分块清单数量或 SHA-1 格式无效');
+  }
   const tmp = `${dest}.part`;
   ensureDir(path.dirname(dest));
-  await removeQuietly(tmp);
-  const fd = openSync(tmp, 'w');
+  const existingSize = existsSync(tmp) ? statSync(tmp).size : 0;
+  if (existingSize > plan.size) await removeQuietly(tmp);
+  const reusable = new Set<number>();
+  const checkFd = existsSync(tmp) ? openSync(tmp, 'r') : null;
+  try {
+    if (checkFd !== null) {
+      for (let index = 0; index < plan.hashes.length; index += 1) {
+        const start = index * plan.chunkSize;
+        const length = Math.min(plan.chunkSize, plan.size - start);
+        if (existingSize < start + length) continue;
+        const buffer = Buffer.allocUnsafe(length);
+        const bytesRead = readSync(checkFd, buffer, 0, length, start);
+        const expectedHash = plan.hashes[index]?.toLowerCase();
+        if (bytesRead === length && expectedHash && createHash('sha1').update(buffer).digest('hex') === expectedHash) {
+          reusable.add(index);
+        }
+      }
+    }
+  } finally {
+    if (checkFd !== null) closeSync(checkFd);
+  }
+  const fd = openSync(tmp, existsSync(tmp) ? 'r+' : 'w');
   let done = 0;
   try {
     for (let index = 0; index < plan.hashes.length; index += 1) {
       const start = index * plan.chunkSize;
       const end = Math.min(start + plan.chunkSize, plan.size) - 1;
       const length = end - start + 1;
+      if (reusable.has(index)) {
+        done += length;
+        options.onProgress?.(done, plan.size);
+        continue;
+      }
       const expected = (plan.hashes[index] ?? '').toLowerCase();
       let buffer: Buffer | null = null;
       let lastMessage = '';
@@ -302,6 +358,11 @@ export async function downloadFileByChunks(
     closeSync(fd);
   }
 
+  const finalSize = statSync(tmp).size;
+  if (finalSize !== plan.size || (options.size !== undefined && finalSize !== options.size)) {
+    await removeQuietly(tmp);
+    throw new Error(`分块文件大小不匹配：实际 ${finalSize} 字节，应为 ${options.size ?? plan.size} 字节`);
+  }
   const actual = await fileSha1(tmp);
   if (options.sha1 && actual.toLowerCase() !== options.sha1.toLowerCase()) {
     await removeQuietly(tmp);

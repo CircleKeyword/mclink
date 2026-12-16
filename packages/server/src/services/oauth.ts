@@ -1,5 +1,5 @@
 import { DEFAULT_LAUNCHER_ID } from '@mclink/shared';
-import { get, run } from '../db.js';
+import { get, run, tx } from '../db.js';
 import { randomToken, redirectPatternToRegExp, sha256Hex, verifyPkce } from '../lib/crypto.js';
 import { badRequest, forbidden, unauthorized } from '../lib/errors.js';
 
@@ -50,9 +50,10 @@ export function createAuthorizationCode(input: {
   userId: number;
   redirectUri: string;
   scope: string;
-  codeChallenge?: string | null;
-  codeChallengeMethod?: string | null;
+  codeChallenge: string;
+  codeChallengeMethod: 'S256';
 }): string {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(input.codeChallenge)) throw badRequest('PKCE code_challenge 格式无效');
   const code = randomToken(24);
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
   run(
@@ -63,8 +64,8 @@ export function createAuthorizationCode(input: {
     input.userId,
     input.redirectUri,
     input.scope,
-    input.codeChallenge ?? null,
-    input.codeChallengeMethod ?? null,
+    input.codeChallenge,
+    input.codeChallengeMethod,
     expiresAt,
   );
   return code;
@@ -81,38 +82,38 @@ export function exchangeAuthorizationCode(input: {
   redirectUri: string;
   codeVerifier?: string;
 }): ExchangeResult {
-  const row = get<{
-    code: string;
-    client_id: string;
-    user_id: number;
-    redirect_uri: string;
-    scope: string;
-    code_challenge: string | null;
-    code_challenge_method: string | null;
-    expires_at: string;
-    used_at: string | null;
-  }>('SELECT * FROM oauth_codes WHERE code = ?', sha256Hex(input.code));
+  return tx(() => {
+    const row = get<{
+      code: string;
+      client_id: string;
+      user_id: number;
+      redirect_uri: string;
+      scope: string;
+      code_challenge: string | null;
+      code_challenge_method: string | null;
+      expires_at: string;
+      used_at: string | null;
+    }>('SELECT * FROM oauth_codes WHERE code = ?', sha256Hex(input.code));
 
-  if (!row) throw unauthorized('授权码无效');
-  if (row.used_at) throw unauthorized('授权码已被使用');
-  if (new Date(row.expires_at).getTime() < Date.now()) throw unauthorized('授权码已过期');
-  if (row.client_id !== input.clientId) throw unauthorized('授权码与客户端不匹配');
-  if (row.redirect_uri !== input.redirectUri) throw unauthorized('redirect_uri 与授权时不一致');
-
-  if (row.code_challenge) {
-    const method = row.code_challenge_method ?? 'S256';
-    if (!input.codeVerifier) throw unauthorized('缺少 PKCE code_verifier');
-    if (method === 'S256') {
-      if (!verifyPkce(input.codeVerifier, row.code_challenge)) throw unauthorized('PKCE 校验失败');
-    } else if (method === 'plain') {
-      if (input.codeVerifier !== row.code_challenge) throw unauthorized('PKCE 校验失败');
-    } else {
-      throw badRequest('不支持的 code_challenge_method');
+    if (!row) throw unauthorized('授权码无效');
+    if (row.used_at) throw unauthorized('授权码已被使用');
+    if (new Date(row.expires_at).getTime() < Date.now()) throw unauthorized('授权码已过期');
+    if (row.client_id !== input.clientId) throw unauthorized('授权码与客户端不匹配');
+    if (row.redirect_uri !== input.redirectUri) throw unauthorized('redirect_uri 与授权时不一致');
+    if (!row.code_challenge || row.code_challenge_method !== 'S256') {
+      throw unauthorized('授权码缺少有效的 PKCE S256 绑定');
     }
-  }
+    if (!input.codeVerifier) throw unauthorized('缺少 PKCE code_verifier');
+    if (!verifyPkce(input.codeVerifier, row.code_challenge)) throw unauthorized('PKCE 校验失败');
 
-  run('UPDATE oauth_codes SET used_at = ? WHERE code = ?', new Date().toISOString(), row.code);
-  return { userId: row.user_id, scope: row.scope };
+    const update = run(
+      'UPDATE oauth_codes SET used_at = ? WHERE code = ? AND used_at IS NULL',
+      new Date().toISOString(),
+      row.code,
+    );
+    if (update.changes !== 1) throw unauthorized('授权码已被使用');
+    return { userId: row.user_id, scope: row.scope };
+  });
 }
 
 export function cleanExpiredCodes(): void {

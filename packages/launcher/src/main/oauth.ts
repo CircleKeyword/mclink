@@ -52,7 +52,7 @@ function escapeHtml(value: string): string {
  */
 export async function authorizeLoopback(baseUrl: string, timeoutMs = 5 * 60 * 1000): Promise<AuthorizeResult> {
   const { verifier, challenge } = createPkcePair();
-  const state = base64Url(randomBytes(12));
+  const state = base64Url(randomBytes(32));
 
   let server: Server | null = null;
   let timer: NodeJS.Timeout | null = null;

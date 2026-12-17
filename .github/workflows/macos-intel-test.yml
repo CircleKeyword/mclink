@@ -48,6 +48,8 @@ jobs:
           shasum -a 256 "${dmg#./}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
+        id: upload
+        continue-on-error: true
         with:
           name: MCLink-0.1.18-macOS-Intel-recovery-test
           path: |
@@ -56,3 +58,15 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+      - name: Retry artifact upload if the service timed out
+        if: steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MCLink-0.1.18-macOS-Intel-recovery-test
+          path: |
+            packages/launcher/release/*-x64.dmg
+            packages/launcher/release/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+          overwrite: true

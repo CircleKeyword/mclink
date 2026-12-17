@@ -15,6 +15,7 @@ import {
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 
 export function ensureDir(dir: string): void {
@@ -51,6 +52,8 @@ export interface DownloadOptions {
   sha1?: string;
   size?: number;
   retries?: number;
+  /** Let pack sync recover immediately via verified ranges, retaining complete blocks. */
+  recoverByChunks?: boolean;
   /** 多久没有收到新数据就判定为断流并中止（毫秒），默认 90 秒 */
   idleTimeoutMs?: number;
   onProgress?: (bytesDone: number, bytesTotal: number) => void;
@@ -80,6 +83,15 @@ async function removeQuietly(file: string): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
+}
+
+export class DownloadIntegrityError extends Error {}
+
+function integrityMismatch(dest: string, options: DownloadOptions, actual: string, size: number): DownloadIntegrityError {
+  return new DownloadIntegrityError(
+    `文件校验失败（SHA-1 不匹配）：${path.basename(dest)} — ` +
+      `期望 ${options.sha1?.slice(0, 12)}…/${options.size ?? '?'} 字节，实际 ${actual.slice(0, 12)}…/${size} 字节`,
+  );
 }
 
 export async function downloadFile(url: string, dest: string, options: DownloadOptions = {}): Promise<void> {
@@ -132,6 +144,7 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
           renameSync(tmp, dest);
           return;
         }
+        if (options.recoverByChunks) throw integrityMismatch(dest, options, actual, startAt);
         await removeQuietly(tmp); // 内容坏了，重来
         startAt = 0;
         forceClean = true;
@@ -149,7 +162,8 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
       }
 
       resetIdle();
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = { 'Accept-Encoding': 'identity' };
+      if (forceClean) headers['Cache-Control'] = 'no-cache, no-transform';
       if (startAt > 0) headers.Range = `bytes=${startAt}-`;
       const response = await fetch(url, { signal: controller.signal, headers });
       if (!response.ok || !response.body) {
@@ -198,20 +212,13 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
         lastEmit = now;
         options.onProgress?.(done, total);
       };
-      await new Promise<void>((resolve, reject) => {
-        body.on('data', (chunk: Buffer) => {
-          done += chunk.length;
-          resetIdle();
-          emitProgress();
-        });
-        body.on('error', reject);
-        out?.on('error', reject);
-        out?.on('finish', () => {
-          emitProgress(true);
-          resolve();
-        });
-        body.pipe(out!);
+      body.on('data', (chunk: Buffer) => {
+        done += chunk.length;
+        resetIdle();
+        emitProgress();
       });
+      await pipeline(body, out);
+      emitProgress(true);
       clearIdle();
       // 兜底：body 若被中间层"优雅"截断（没有触发 error），收到的字节数会少于预期。
       if (total > 0 && done !== total) {
@@ -220,16 +227,7 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
       if (options.sha1) {
         const actual = await fileSha1(tmp);
         if (actual.toLowerCase() !== options.sha1.toLowerCase()) {
-          // 把两边的 sha1 和实际字节数都带出来：玩家只发这一行就能判断
-          // 是「少收了几个字节」还是「收到的内容根本不是这个文件」。
-          const actualSize = existsSync(tmp) ? statSync(tmp).size : -1;
-          const sameSize = options.size !== undefined && actualSize === options.size;
-          throw new Error(
-            `文件校验失败（sha1 不匹配）：${path.basename(dest)} — ` +
-              `期望 ${options.sha1.slice(0, 12)}…/${options.size ?? '?'} 字节，` +
-              `实际 ${actual.slice(0, 12)}…/${actualSize} 字节` +
-              (sameSize ? '（大小一致但内容不同：多半是加速器/代理或杀毒软件改写了数据）' : ''),
-          );
+          throw integrityMismatch(dest, options, actual, statSync(tmp).size);
         }
       }
       if (existsSync(dest)) unlinkSync(dest);
@@ -240,7 +238,8 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
       clearIdle();
       out?.destroy();
       // 保留 .part 供下次续传；只有校验失败（内容确定是坏的）才清掉，且下次必须从头下
-      if (error instanceof Error && error.message.includes('sha1 不匹配')) {
+      if (error instanceof DownloadIntegrityError) {
+        if (options.recoverByChunks) throw error;
         await removeQuietly(tmp);
         forceClean = true;
       }
@@ -251,6 +250,8 @@ export async function downloadFile(url: string, dest: string, options: DownloadO
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
+
+export class RangeDownloadUnavailableError extends Error {}
 
 const CHUNK_TIMEOUT_MS = 120_000;
 const CHUNK_ATTEMPTS = 3;
@@ -274,6 +275,9 @@ export async function downloadFileByChunks(
   const { plan } = options;
   if (!Number.isSafeInteger(plan.size) || plan.size <= 0 || !Number.isSafeInteger(plan.chunkSize) || plan.chunkSize <= 0) {
     throw new Error('分块清单中的文件大小或块大小无效');
+  }
+  if (options.size !== undefined && plan.size !== options.size) {
+    throw new Error('分块清单与整合包清单的文件大小不一致');
   }
   const expectedChunks = Math.ceil(plan.size / plan.chunkSize);
   if (plan.hashes.length !== expectedChunks || plan.hashes.some((hash) => !/^[a-f0-9]{40}$/i.test(hash))) {
@@ -320,13 +324,20 @@ export async function downloadFileByChunks(
       for (let attempt = 1; attempt <= CHUNK_ATTEMPTS; attempt += 1) {
         try {
           const response = await fetch(url, {
-            headers: { Range: `bytes=${start}-${end}` },
+            headers: { Range: `bytes=${start}-${end}`, 'Accept-Encoding': 'identity', 'Cache-Control': 'no-cache, no-transform' },
             signal: AbortSignal.timeout(CHUNK_TIMEOUT_MS),
           });
           if (response.status !== 206) {
-            throw new Error(
-              `下载服务器没有按分段返回（HTTP ${response.status}），可能被中间代理缓存了整文件`,
-            );
+            await response.body?.cancel().catch(() => {});
+            if (response.status === 200 || response.status === 416) {
+              throw new RangeDownloadUnavailableError(`服务器未返回请求的分段（HTTP ${response.status}）`);
+            }
+            throw new Error(`分段下载失败（HTTP ${response.status}）`);
+          }
+          const contentRange = response.headers.get('content-range');
+          if (contentRange !== `bytes ${start}-${end}/${plan.size}`) {
+            await response.body?.cancel().catch(() => {});
+            throw new Error(`分段响应 Content-Range 不匹配：${contentRange ?? '缺失'}`);
           }
           const bytes = Buffer.from(await response.arrayBuffer());
           if (bytes.length !== length) {
@@ -339,16 +350,13 @@ export async function downloadFileByChunks(
           buffer = bytes;
           break;
         } catch (error) {
+          if (error instanceof RangeDownloadUnavailableError) throw error;
           lastMessage = error instanceof Error ? error.message : String(error);
         }
       }
       if (!buffer) {
-        await removeQuietly(tmp);
-        throw new Error(
-          `文件第 ${index + 1} 块连续 ${CHUNK_ATTEMPTS} 次校验失败（偏移 ${start} 字节）：${lastMessage}。` +
-            `字节数是对的、内容每次都不一样，基本可以确定是加速器 / 代理 / 杀毒软件在改写数据——` +
-            `把游戏加速器关掉，或把本目录加入杀软白名单，再点一次「更新」。`,
-        );
+        throw new Error(`文件第 ${index + 1} 块重试 ${CHUNK_ATTEMPTS} 次仍失败（偏移 ${start} 字节）：${lastMessage}。` +
+          '已校验的分块保留，下次同步可继续。');
       }
       writeSync(fd, buffer, 0, buffer.length, start);
       done += buffer.length;

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isSafeRelativePath, type PackManifest } from '@mclink/shared';
 import type { LocalPackState, SyncProgress, SyncResult } from '../shared/ipc.js';
 import { ServerApi } from './api.js';
-import { downloadFile, downloadFileByChunks, ensureDir, matchesSha1 } from './download.js';
+import { downloadFile, downloadFileByChunks, DownloadIntegrityError, ensureDir, matchesSha1, RangeDownloadUnavailableError } from './download.js';
 
 const STATE_FILE = 'mclink-pack.json';
 
@@ -212,36 +212,35 @@ async function syncPackLocked(api: ServerApi, options: SyncOptions): Promise<Syn
           message: `下载 ${finishedFiles}/${pending.length}`,
         });
       };
-      // 大文件走分块：先问服务端要每块的 sha1，下一块验一块，只重下被改写的那几 MB。
-      // 整文件重下对「加速器/代理稳定改写某几段」完全无效（长度对、内容错），分块才能定位并自愈。
+      const options = { sha1: file.sha1, size: file.size, onProgress: (done: number) => progress(done) };
+      const chunked = async (chunkSize: number) => {
+        const plan = await api.getFileChunks(slug, version, relative, chunkSize);
+        await downloadFileByChunks(downloadUrl, localPath, {
+          ...options,
+          plan: { size: plan.size, chunkSize: plan.chunkSize, hashes: plan.chunks },
+        });
+      };
+      const canFallBack = (error: unknown) => error instanceof RangeDownloadUnavailableError ||
+        (error instanceof Error && /\b404\b|没有这个接口/.test(error.message));
       if (file.size >= BIG_FILE_BYTES) {
         try {
-          const plan = await api.getFileChunks(slug, version, relative, CHUNK_SIZE);
-          await downloadFileByChunks(downloadUrl, localPath, {
-            sha1: file.sha1,
-            size: file.size,
-            plan: { size: plan.size, chunkSize: plan.chunkSize, hashes: plan.chunks },
-            onProgress: (done) => progress(done),
-          });
-        } catch (chunkError) {
-          // 老服务端没有 /chunks 接口（404）、或分段下载被中间代理拒绝时，退回整文件下载
-          const message = chunkError instanceof Error ? chunkError.message : String(chunkError);
-          if (/404|没有这个接口|不支持分段|没有按分段/.test(message)) {
-            await downloadFile(downloadUrl, localPath, {
-              sha1: file.sha1,
-              size: file.size,
-              onProgress: (done) => progress(done),
-            });
-          } else {
-            throw chunkError;
-          }
+          await chunked(CHUNK_SIZE);
+        } catch (error) {
+          if (!canFallBack(error)) throw error;
+          await downloadFile(downloadUrl, localPath, options);
         }
       } else {
-        await downloadFile(downloadUrl, localPath, {
-          sha1: file.sha1,
-          size: file.size,
-          onProgress: (done) => progress(done),
-        });
+        try {
+          await downloadFile(downloadUrl, localPath, { ...options, recoverByChunks: true });
+        } catch (error) {
+          if (!(error instanceof DownloadIntegrityError) || file.size <= 0) throw error;
+          try {
+            await chunked(1024 * 1024);
+          } catch (chunkError) {
+            if (!canFallBack(chunkError)) throw chunkError;
+            await downloadFile(downloadUrl, localPath, options);
+          }
+        }
       }
     } catch (error) {
       activeBytes.delete(relative);

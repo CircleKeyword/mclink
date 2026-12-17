@@ -24,6 +24,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @mclink/shared build
+      - run: pnpm --filter @mclink/launcher typecheck
+      - run: pnpm --filter @mclink/launcher exec node scripts/test-pack-recovery.mjs
       - run: pnpm --filter @mclink/launcher build
       - name: Package Intel DMG without publishing a release
         working-directory: packages/launcher
@@ -47,7 +49,7 @@ jobs:
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: MCLink-0.1.18-macOS-Intel-test
+          name: MCLink-0.1.18-macOS-Intel-recovery-test
           path: |
             packages/launcher/release/*-x64.dmg
             packages/launcher/release/SHA256SUMS.txt

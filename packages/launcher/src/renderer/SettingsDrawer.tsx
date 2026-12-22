@@ -1,4 +1,4 @@
-import { App as AntApp, Button, Drawer, Form, Input, InputNumber, Space, Switch, Tag, Typography } from 'antd';
+import { App as AntApp, Button, Drawer, Form, Input, InputNumber, Select, Space, Switch, Tag, Typography } from 'antd';
 import { FolderOpenOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
 import type { AppState, JavaInfo, LauncherSettings } from '../shared/ipc';
@@ -15,6 +15,7 @@ export function SettingsDrawer(props: {
   const [form] = Form.useForm<LauncherSettings & { serverUrl: string }>();
   const [java, setJava] = useState<JavaInfo | null>(null);
   const [javaList, setJavaList] = useState<JavaInfo[]>([]);
+  const currentJavaPath = Form.useWatch('javaPath', form);
   const [detecting, setDetecting] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -146,20 +147,42 @@ export function SettingsDrawer(props: {
               }}
             />
           </Space.Compact>
+          {javaList.length > 0 && (
+            <Select
+              style={{ width: '100%', marginTop: 8 }}
+              placeholder="从已检测到的 Java 中选择"
+              value={
+                currentJavaPath
+                  ? javaList.some((item) => item.path === currentJavaPath)
+                    ? currentJavaPath
+                    : undefined
+                  : ''
+              }
+              onChange={async (value: string) => {
+                if (!value) {
+                  form.setFieldValue('javaPath', null);
+                  const info = await window.mclink.detectJava();
+                  setJava(info);
+                  return;
+                }
+                form.setFieldValue('javaPath', value);
+                const picked = javaList.find((item) => item.path === value) ?? null;
+                setJava(picked ?? (await window.mclink.detectJava(value)));
+              }}
+              options={[
+                { value: '', label: '自动检测（按整合包要求自动挑选）' },
+                ...javaList.map((item) => ({
+                  value: item.path,
+                  label: `Java ${item.major} · ${item.version}（${item.path}）`,
+                })),
+              ]}
+            />
+          )}
           <div style={{ marginTop: 8 }}>
             {java ? (
-              <Space size={[4, 4]} wrap>
-                <Tag color="green" title={java.path}>
-                  默认 Java {java.major} · {java.version}
-                </Tag>
-                {javaList
-                  .filter((item) => item.path !== java.path)
-                  .map((item) => (
-                    <Tag key={item.path} title={item.path}>
-                      Java {item.major} · {item.version}
-                    </Tag>
-                  ))}
-              </Space>
+              <Tag color="green" title={java.path}>
+                {currentJavaPath ? '已选择' : '默认'} Java {java.major} · {java.version}
+              </Tag>
             ) : (
               <Text className="mclink-quiet">尚未检测到 Java</Text>
             )}

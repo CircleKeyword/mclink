@@ -14,6 +14,7 @@ export function SettingsDrawer(props: {
   const { message } = AntApp.useApp();
   const [form] = Form.useForm<LauncherSettings & { serverUrl: string }>();
   const [java, setJava] = useState<JavaInfo | null>(null);
+  const [javaList, setJavaList] = useState<JavaInfo[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -21,15 +22,26 @@ export function SettingsDrawer(props: {
     if (!props.open) return;
     form.setFieldsValue({ ...props.state.settings, serverUrl: props.state.settings.serverUrl ?? '' });
     void window.mclink.detectJava(props.state.settings.javaPath ?? undefined).then(setJava);
+    void window.mclink.listJava().then(setJavaList);
   }, [props.open, props.state.settings, form]);
 
   const detect = async () => {
     setDetecting(true);
     try {
       const explicit = form.getFieldValue('javaPath') as string | null;
-      const info = await window.mclink.detectJava(explicit || undefined);
+      const [info, list] = await Promise.all([
+        window.mclink.detectJava(explicit || undefined),
+        window.mclink.listJava(),
+      ]);
       setJava(info);
-      if (info) message.success(`找到 Java ${info.major}（${info.version}）`);
+      setJavaList(list);
+      if (info) {
+        message.success(
+          explicit
+            ? `找到 Java ${info.major}（${info.version}）`
+            : `共检测到 ${list.length} 个 Java，默认使用 Java ${info.major}（${info.version}）`,
+        );
+      }
       else message.warning('没有找到可用的 Java，请手动指定 java 可执行文件');
     } finally {
       setDetecting(false);
@@ -136,9 +148,18 @@ export function SettingsDrawer(props: {
           </Space.Compact>
           <div style={{ marginTop: 8 }}>
             {java ? (
-              <Tag color="green">
-                Java {java.major} · {java.version}
-              </Tag>
+              <Space size={[4, 4]} wrap>
+                <Tag color="green" title={java.path}>
+                  默认 Java {java.major} · {java.version}
+                </Tag>
+                {javaList
+                  .filter((item) => item.path !== java.path)
+                  .map((item) => (
+                    <Tag key={item.path} title={item.path}>
+                      Java {item.major} · {item.version}
+                    </Tag>
+                  ))}
+              </Space>
             ) : (
               <Text className="mclink-quiet">尚未检测到 Java</Text>
             )}

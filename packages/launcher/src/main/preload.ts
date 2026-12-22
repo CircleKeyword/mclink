@@ -18,6 +18,7 @@ const api: LauncherApi = {
   syncPack: (slug: string, version?: string) => ipcRenderer.invoke('pack:sync', slug, version),
   launch: (slug: string) => ipcRenderer.invoke('game:launch', slug),
   detectJava: (path?: string) => ipcRenderer.invoke('java:detect', path ?? null),
+  listJava: () => ipcRenderer.invoke('java:list'),
   pickDirectory: () => ipcRenderer.invoke('dialog:directory'),
   pickFile: () => ipcRenderer.invoke('dialog:file'),
   openExternal: (url: string) => ipcRenderer.invoke('shell:external', url),

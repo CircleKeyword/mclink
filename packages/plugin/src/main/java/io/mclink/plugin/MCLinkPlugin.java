@@ -24,10 +24,10 @@ import java.util.logging.Level;
  */
 public final class MCLinkPlugin extends JavaPlugin implements Listener {
 
-    private AccountClient client;
-    private boolean failOpen;
-    private String serviceName;
-    private List<String> kickMessageTemplate;
+    private volatile AccountClient client;
+    private volatile boolean failOpen;
+    private volatile String serviceName;
+    private volatile List<String> kickMessageTemplate;
 
     @Override
     public void onEnable() {
@@ -170,17 +170,19 @@ public final class MCLinkPlugin extends JavaPlugin implements Listener {
                     sender.sendMessage(ChatColor.RED + "插件尚未初始化。");
                     return true;
                 }
-                try {
-                    AccountClient.VerifyResult result = active.verify(args[1]);
-                    if (result.registered()) {
-                        sender.sendMessage(ChatColor.GREEN + args[1] + " 已注册"
-                                + (result.uuid() == null ? "" : "（UUID " + result.uuid() + "）"));
-                    } else {
-                        sender.sendMessage(ChatColor.YELLOW + args[1] + " 尚未注册。");
+                String target = args[1];
+                getServer().getScheduler().runTaskAsynchronously(this, () -> {
+                    try {
+                        AccountClient.VerifyResult result = active.verify(target);
+                        String msg = result.registered()
+                                ? ChatColor.GREEN + target + " 已注册" + (result.uuid() == null ? "" : "（UUID " + result.uuid() + "）")
+                                : ChatColor.YELLOW + target + " 尚未注册。";
+                        getServer().getScheduler().runTask(this, () -> sender.sendMessage(msg));
+                    } catch (AccountClient.AccountServiceException error) {
+                        String msg = ChatColor.RED + "查询失败：" + error.getMessage();
+                        getServer().getScheduler().runTask(this, () -> sender.sendMessage(msg));
                     }
-                } catch (AccountClient.AccountServiceException error) {
-                    sender.sendMessage(ChatColor.RED + "查询失败：" + error.getMessage());
-                }
+                });
             }
             default -> sender.sendMessage(ChatColor.RED + "未知子命令，可用：reload / check");
         }

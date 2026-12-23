@@ -22,7 +22,8 @@ export default function RegisterPage() {
   const { signUp, config } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
-  const nextParam = new URLSearchParams(location.search).get('next');
+  const rawNext = new URLSearchParams(location.search).get('next');
+  const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null;
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [countdown, setCountdown] = useState(0);
@@ -77,8 +78,8 @@ export default function RegisterPage() {
         mcName: values.mcName?.trim() || values.username.trim(),
       });
       message.success(`注册成功，游戏内角色：${user.mcName}`);
-      if (nextParam?.startsWith('/')) {
-        window.location.assign(nextParam);
+      if (safeNext) {
+        window.location.assign(safeNext);
         return;
       }
       navigate('/forum', { replace: true });

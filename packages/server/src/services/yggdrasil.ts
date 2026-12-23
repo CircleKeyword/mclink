@@ -121,7 +121,7 @@ export function invalidate(accessToken: string): void {
 export function join(accessToken: string, selectedProfile: string, serverId: string): void {
   const row = requireValidToken(accessToken);
   const user = findUserById(row.user_id);
-  if (!user) throw new YggdrasilError(403, 'ForbiddenOperationException', 'Invalid token.');
+  if (!user || user.status === 'banned') throw new YggdrasilError(403, 'ForbiddenOperationException', 'Invalid token.');
   if (stripUuid(user.mc_uuid) !== stripUuid(selectedProfile)) {
     throw new YggdrasilError(403, 'ForbiddenOperationException', 'Invalid profile.');
   }
@@ -156,7 +156,7 @@ export function hasJoined(serverId: string, username: string): HasJoinedResult |
   const token = get<TokenRow>('SELECT * FROM yggdrasil_tokens WHERE access_token = ?', row.access_token);
   if (!token || token.valid !== 1) return null;
   const user = findUserById(token.user_id);
-  if (!user) return null;
+  if (!user || user.status === 'banned') return null;
   return { ...profileOf(user), properties: [] };
 }
 

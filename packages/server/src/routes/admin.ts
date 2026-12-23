@@ -56,9 +56,9 @@ const packPatchSchema = z.object({
   name: z.string().trim().min(1).max(64).optional(),
   description: z.string().trim().max(500).optional(),
   minecraft: z.string().trim().max(32).optional(),
-  loaderType: z.enum(['vanilla', 'fabric', 'quilt']).optional(),
+  loaderType: z.enum(['vanilla', 'fabric', 'quilt', 'forge']).optional(),
   loaderVersion: z.string().trim().max(32).nullable().optional(),
-  javaMajor: z.coerce.number().int().min(8).max(25).optional(),
+  javaMajor: z.coerce.number().int().min(8).max(32).optional(),
 });
 
 const versionFlagsSchema = z.object({
@@ -156,9 +156,16 @@ const adminRoutes: FastifyPluginAsync = async (app) => {
       status: input.status,
       banReason: input.banReason,
     });
-    if (input.password) updatePassword(userId, input.password);
+    if (input.password) {
+      updatePassword(userId, input.password);
+      revokeAllSessions(userId);
+    }
     if (input.status === 'banned') revokeAllSessions(userId);
-    audit(actor.id, 'admin.user.update', `user:${userId}`, input as unknown as Record<string, unknown>);
+    const { password: _redacted, ...safeInput } = input;
+    audit(actor.id, 'admin.user.update', `user:${userId}`, {
+      ...safeInput,
+      ...(input.password ? { passwordChanged: true } : {}),
+    });
     return {
       user: {
         id: updated.id,
@@ -208,7 +215,9 @@ const adminRoutes: FastifyPluginAsync = async (app) => {
           name,
           description: upload.fields.description ?? '',
           minecraft: (upload.fields.minecraft ?? '1.20.1').trim(),
-          loaderType: (upload.fields.loaderType as 'vanilla' | 'fabric' | 'quilt') ?? 'fabric',
+          loaderType: (['vanilla', 'fabric', 'quilt', 'forge'].includes(upload.fields.loaderType ?? '')
+            ? upload.fields.loaderType
+            : 'fabric') as 'vanilla' | 'fabric' | 'quilt' | 'forge',
           loaderVersion: upload.fields.loaderVersion || null,
           javaMajor: toInt(upload.fields.javaMajor, 17),
         });

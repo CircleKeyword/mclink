@@ -17,16 +17,17 @@ export default function LoginPage() {
 
   // 登录后默认进论坛：注册与登录的终点都是「社区」
   const from = (location.state as { from?: string } | null)?.from ?? '/forum';
-  const nextParam = new URLSearchParams(location.search).get('next');
-  const redirectTo = nextParam && nextParam.startsWith('/') ? nextParam : from;
+  const rawNext = new URLSearchParams(location.search).get('next');
+  const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null;
+  const redirectTo = safeNext ?? from;
 
   const onFinish = async (values: { account: string; password: string }) => {
     setLoading(true);
     try {
       const user = await signIn(values.account.trim(), values.password);
       message.success(`欢迎回来，${user.mcName}`);
-      if (nextParam) {
-        window.location.assign(nextParam);
+      if (safeNext) {
+        window.location.assign(safeNext);
         return;
       }
       navigate(redirectTo, { replace: true });
@@ -52,7 +53,7 @@ export default function LoginPage() {
       </Form>
       <Space style={{ width: '100%', justifyContent: 'space-between', marginTop: 18 }}>
         <Text type="secondary">还没有账号？</Text>
-        <Link to={nextParam ? `/register?next=${encodeURIComponent(nextParam)}` : '/register'}>
+        <Link to={safeNext ? `/register?next=${encodeURIComponent(safeNext)}` : '/register'}>
           <Button type="link" style={{ padding: 0 }}>
             立即注册
           </Button>

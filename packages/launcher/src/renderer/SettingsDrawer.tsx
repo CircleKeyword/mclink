@@ -1,4 +1,4 @@
-import { App as AntApp, Button, Drawer, Form, Input, InputNumber, Space, Switch, Tag, Typography } from 'antd';
+import { App as AntApp, Button, Drawer, Form, Input, InputNumber, Select, Space, Switch, Tag, Typography } from 'antd';
 import { FolderOpenOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
 import type { AppState, JavaInfo, LauncherSettings } from '../shared/ipc';
@@ -14,6 +14,8 @@ export function SettingsDrawer(props: {
   const { message } = AntApp.useApp();
   const [form] = Form.useForm<LauncherSettings & { serverUrl: string }>();
   const [java, setJava] = useState<JavaInfo | null>(null);
+  const [javaList, setJavaList] = useState<JavaInfo[]>([]);
+  const currentJavaPath = Form.useWatch('javaPath', form);
   const [detecting, setDetecting] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -21,15 +23,26 @@ export function SettingsDrawer(props: {
     if (!props.open) return;
     form.setFieldsValue({ ...props.state.settings, serverUrl: props.state.settings.serverUrl ?? '' });
     void window.mclink.detectJava(props.state.settings.javaPath ?? undefined).then(setJava);
+    void window.mclink.listJava().then(setJavaList);
   }, [props.open, props.state.settings, form]);
 
   const detect = async () => {
     setDetecting(true);
     try {
       const explicit = form.getFieldValue('javaPath') as string | null;
-      const info = await window.mclink.detectJava(explicit || undefined);
+      const [info, list] = await Promise.all([
+        window.mclink.detectJava(explicit || undefined),
+        window.mclink.listJava(),
+      ]);
       setJava(info);
-      if (info) message.success(`找到 Java ${info.major}（${info.version}）`);
+      setJavaList(list);
+      if (info) {
+        message.success(
+          explicit
+            ? `找到 Java ${info.major}（${info.version}）`
+            : `共检测到 ${list.length} 个 Java，默认使用 Java ${info.major}（${info.version}）`,
+        );
+      }
       else message.warning('没有找到可用的 Java，请手动指定 java 可执行文件');
     } finally {
       setDetecting(false);
@@ -134,10 +147,41 @@ export function SettingsDrawer(props: {
               }}
             />
           </Space.Compact>
+          {javaList.length > 0 && (
+            <Select
+              style={{ width: '100%', marginTop: 8 }}
+              placeholder="从已检测到的 Java 中选择"
+              value={
+                currentJavaPath
+                  ? javaList.some((item) => item.path === currentJavaPath)
+                    ? currentJavaPath
+                    : undefined
+                  : ''
+              }
+              onChange={async (value: string) => {
+                if (!value) {
+                  form.setFieldValue('javaPath', null);
+                  const info = await window.mclink.detectJava();
+                  setJava(info);
+                  return;
+                }
+                form.setFieldValue('javaPath', value);
+                const picked = javaList.find((item) => item.path === value) ?? null;
+                setJava(picked ?? (await window.mclink.detectJava(value)));
+              }}
+              options={[
+                { value: '', label: '自动检测（按整合包要求自动挑选）' },
+                ...javaList.map((item) => ({
+                  value: item.path,
+                  label: `Java ${item.major} · ${item.version}（${item.path}）`,
+                })),
+              ]}
+            />
+          )}
           <div style={{ marginTop: 8 }}>
             {java ? (
-              <Tag color="green">
-                Java {java.major} · {java.version}
+              <Tag color="green" title={java.path}>
+                {currentJavaPath ? '已选择' : '默认'} Java {java.major} · {java.version}
               </Tag>
             ) : (
               <Text className="mclink-quiet">尚未检测到 Java</Text>

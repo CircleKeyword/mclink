@@ -87,6 +87,7 @@ export interface LauncherApi {
   syncPack(slug: string, version?: string): Promise<SyncResult>;
   launch(slug: string): Promise<{ pid: number }>;
   detectJava(path?: string): Promise<JavaInfo | null>;
+  listJava(): Promise<JavaInfo[]>;
   pickDirectory(): Promise<string | null>;
   pickFile(): Promise<string | null>;
   openExternal(url: string): Promise<void>;

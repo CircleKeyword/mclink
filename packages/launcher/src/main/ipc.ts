@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import path from 'node:path';
 import type {
   AccountInfo,
@@ -64,7 +64,7 @@ async function buildState(): Promise<AppState> {
   }
   runtime.serverError = error;
   return {
-    launcherVersion: '0.1.0',
+    launcherVersion: app.getVersion(),
     platform: `${process.platform}/${process.arch}`,
     settings: runtime.settings,
     account: runtime.account,

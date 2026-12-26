@@ -1,4 +1,5 @@
 import type { FastifyRequest } from 'fastify';
+import { safeEqual } from './crypto.js';
 import { forbidden, unauthorized } from './errors.js';
 import { SESSION_COOKIE, resolveSession, type UserRow } from '../services/users.js';
 
@@ -40,7 +41,7 @@ export function requireAdmin(request: FastifyRequest): UserRow {
 /** 校验插件请求头里的服务器密钥 */
 export function requireServerKey(request: FastifyRequest, expected: string): void {
   const provided = request.headers['x-server-key'];
-  if (typeof provided !== 'string' || provided !== expected) {
+  if (!expected || typeof provided !== 'string' || !safeEqual(provided, expected)) {
     throw unauthorized('服务器密钥不正确');
   }
 }

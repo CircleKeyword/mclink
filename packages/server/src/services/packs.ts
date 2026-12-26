@@ -207,7 +207,7 @@ export function getFileChunks(
   const stat = fs.statSync(abs);
   if (stat.size !== file.size) throw conflict('服务器上的文件大小与清单不一致，请重新上传该版本');
 
-  const cacheKey = `${manifest.pack.version}|${filePath}|${chunkSize}`;
+  const cacheKey = `${slug}|${manifest.pack.version}|${filePath}|${chunkSize}`;
   const stamp = `${stat.size}|${stat.mtimeMs}`;
   const cached = CHUNK_CACHE.get(cacheKey);
   if (cached && cached.key === stamp) {

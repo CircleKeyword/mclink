@@ -20,11 +20,13 @@ const mcRoutes: FastifyPluginAsync = async (app) => {
     requireServerKey(request, config.secrets.serverKey);
     const input = parse(verifySchema, request.body);
     const user = findUserByMcName(input.username);
+    const active = Boolean(user && user.status !== 'banned');
     return {
-      registered: Boolean(user),
+      registered: active,
+      banned: user?.status === 'banned',
       username: input.username,
-      uuid: user ? stripUuid(user.mc_uuid) : null,
-      registeredAt: user?.created_at ?? null,
+      uuid: active && user ? stripUuid(user.mc_uuid) : null,
+      registeredAt: active && user ? user.created_at : null,
     };
   });
 

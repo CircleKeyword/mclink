@@ -49,7 +49,7 @@ final class AccountClient {
         return result;
     }
 
-    record CacheEntry(boolean registered, long expiresAt) {
+    record CacheEntry(boolean registered, String uuid, long expiresAt) {
     }
 
     record VerifyResult(boolean registered, String uuid) {
@@ -60,7 +60,7 @@ final class AccountClient {
         CacheEntry cached = cache.get(key);
         long now = System.currentTimeMillis();
         if (cached != null && cached.expiresAt() > now) {
-            return new VerifyResult(cached.registered(), null);
+            return new VerifyResult(cached.registered(), cached.uuid());
         }
 
         JsonObject body = new JsonObject();
@@ -85,7 +85,7 @@ final class AccountClient {
             JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
             boolean registered = json.has("registered") && json.get("registered").getAsBoolean();
             String uuid = json.has("uuid") && !json.get("uuid").isJsonNull() ? json.get("uuid").getAsString() : null;
-            cache.put(key, new CacheEntry(registered, now + (registered ? cacheTtlMillis : Math.min(cacheTtlMillis, 15_000L))));
+            cache.put(key, new CacheEntry(registered, uuid, now + (registered ? cacheTtlMillis : Math.min(cacheTtlMillis, 15_000L))));
             return new VerifyResult(registered, uuid);
         } catch (AccountServiceException error) {
             throw error;

@@ -60,7 +60,7 @@ const yggdrasilRoutes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.post(`${base}/authserver/authenticate`, async (request) => {
+  app.post(`${base}/authserver/authenticate`, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const input = parse(credentialsSchema, request.body);
     return authenticate(input.username, input.password);
   });

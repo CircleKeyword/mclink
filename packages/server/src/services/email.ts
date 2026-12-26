@@ -133,8 +133,8 @@ export function verifyCode(email: string, code: string, purpose: string): boolea
   );
   if (!row) return false;
   if (new Date(row.expires_at).getTime() < Date.now()) return false;
-  run('UPDATE email_codes SET used_at = ? WHERE id = ?', new Date().toISOString(), row.id);
-  return true;
+  const updated = run('UPDATE email_codes SET used_at = ? WHERE id = ? AND used_at IS NULL', new Date().toISOString(), row.id);
+  return updated.changes === 1;
 }
 
 export function cleanExpiredCodes(): void {

@@ -229,6 +229,8 @@ export function revokeSessionToken(token: string): void {
 
 export function revokeAllSessions(userId: number): void {
   run('DELETE FROM sessions WHERE user_id = ?', userId);
+  run('UPDATE yggdrasil_tokens SET valid = 0 WHERE user_id = ?', userId);
+  run('DELETE FROM mc_joins WHERE access_token IN (SELECT access_token FROM yggdrasil_tokens WHERE user_id = ?)', userId);
 }
 
 export function cleanExpiredSessions(): void {

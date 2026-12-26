@@ -10,6 +10,7 @@ import {
   createSession,
   createUser,
   findUserByAccount,
+  revokeAllSessions,
   revokeSessionToken,
   SESSION_COOKIE,
   toPublicUser,
@@ -154,6 +155,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
         throw unauthorized('当前密码不正确');
       }
       updatePassword(user.id, input.newPassword);
+      revokeAllSessions(user.id);
       audit(user.id, 'auth.password', `user:${user.id}`);
       return { ok: true };
     },

@@ -113,6 +113,7 @@ export function bindWindow(window: BrowserWindow): void {
 export function registerIpc(): void {
   ipcMain.handle('state:get', async () => {
     runtime.settings = loadSettings();
+    await verifyOrRefreshAccount();
     return buildState();
   });
 
@@ -179,34 +180,37 @@ export function registerIpc(): void {
     return refreshInFlight;
   }
 
-  ipcMain.handle('account:get', async () => {
+  async function verifyOrRefreshAccount(): Promise<void> {
     runtime.account = loadAccount();
     const api = currentApi();
-    if (api && runtime.account) {
-      const expiresMs = new Date(runtime.account.expiresAt).getTime();
-      const nearExpiry = Number.isFinite(expiresMs) && expiresMs - Date.now() < 5 * 60 * 1000;
-      try {
-        if (nearExpiry && runtime.account.refreshToken) {
-          await tryRefreshAccount(api);
-        } else {
-          const user = await api.me(runtime.account.token);
-          if (!user) {
-            const refreshed = await tryRefreshAccount(api);
-            if (!refreshed) await clearAccount('server_returned_null_user');
-          } else {
-            runtime.account = { ...runtime.account, user };
-            saveAccount(runtime.account);
-          }
-        }
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) {
+    if (!api || !runtime.account) return;
+    const expiresMs = new Date(runtime.account.expiresAt).getTime();
+    const nearExpiry = Number.isFinite(expiresMs) && expiresMs - Date.now() < 5 * 60 * 1000;
+    try {
+      if (nearExpiry && runtime.account.refreshToken) {
+        await tryRefreshAccount(api);
+      } else {
+        const user = await api.me(runtime.account.token);
+        if (!user) {
           const refreshed = await tryRefreshAccount(api);
-          if (!refreshed) await clearAccount('token_unauthorized_on_startup');
+          if (!refreshed) await clearAccount('server_returned_null_user');
         } else {
-          logError('auth', error, { step: 'verifyAccountOnStartup' });
+          runtime.account = { ...runtime.account, user };
+          saveAccount(runtime.account);
         }
       }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        const refreshed = await tryRefreshAccount(api);
+        if (!refreshed) await clearAccount('token_unauthorized_on_startup');
+      } else {
+        logError('auth', error, { step: 'verifyAccountOnStartup' });
+      }
     }
+  }
+
+  ipcMain.handle('account:get', async () => {
+    await verifyOrRefreshAccount();
     return buildState();
   });
 

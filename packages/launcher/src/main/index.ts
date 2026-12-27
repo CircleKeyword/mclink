@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, shell, dialog } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import path from 'node:path';
-import { bindWindow, initialAccount, prepareForumSession, registerIpc } from './ipc.js';
+import { bindWindow, getRuntimeSettings, initialAccount, prepareForumSession, registerIpc } from './ipc.js';
 import { initLog, installCrashLogging, logEvent } from './log.js';
 
 const isDev = process.env.MCLINK_DEV === '1';
@@ -122,9 +122,28 @@ function createWindow(): void {
     webPreferences.nodeIntegration = false;
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
-    if (!/^https?:\/\//i.test(params.src ?? '')) {
+    const rawSrc = params.src ?? '';
+    if (!/^https?:\/\//i.test(rawSrc)) {
       event.preventDefault();
+      return;
     }
+    const configured = getRuntimeSettings().serverUrl;
+    if (configured) {
+      try {
+        if (new URL(rawSrc).origin !== new URL(configured).origin) {
+          event.preventDefault();
+        }
+      } catch {
+        event.preventDefault();
+      }
+    }
+  });
+
+  mainWindow.webContents.on('did-attach-webview', (_event, contents) => {
+    contents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
   });
 
   if (isDev) {

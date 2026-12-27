@@ -7,7 +7,7 @@ import type {
   LauncherSettings,
   SyncProgress,
 } from '../shared/ipc.js';
-import { ServerApi } from './api.js';
+import { ApiError, ServerApi } from './api.js';
 import { ensureAuthlibInjector } from './authlib.js';
 import { ensureInstallDir, loadAccount, loadSettings, saveAccount, saveSettings } from './config.js';
 import { detectAllJava, detectJava } from './java.js';
@@ -136,8 +136,34 @@ export function registerIpc(): void {
     return buildState();
   });
 
+  async function clearAccount(reason: string): Promise<void> {
+    logEvent('auth', '清理本地登录态', { reason, userId: runtime.account?.user.id });
+    runtime.account = null;
+    saveAccount(null);
+    await applyForumCookie();
+    runtime.window?.webContents.send('auth:changed');
+  }
+
   ipcMain.handle('account:get', async () => {
     runtime.account = loadAccount();
+    const api = currentApi();
+    if (api && runtime.account) {
+      try {
+        const user = await api.me(runtime.account.token);
+        if (!user) {
+          await clearAccount('server_returned_null_user');
+        } else {
+          runtime.account = { ...runtime.account, user };
+          saveAccount(runtime.account);
+        }
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          await clearAccount('token_unauthorized_on_startup');
+        } else {
+          logError('auth', error, { step: 'verifyAccountOnStartup' });
+        }
+      }
+    }
     return buildState();
   });
 
@@ -243,7 +269,16 @@ export function registerIpc(): void {
     logEvent('launch', '开始启动游戏', { slug, version: local.version, mc: pack.minecraft, loader: pack.loader.type });
 
     try {
-      const mcSession = await api.getMcSession(runtime.account.token);
+      let mcSession;
+      try {
+        mcSession = await api.getMcSession(runtime.account.token);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          await clearAccount('mc_token_unauthorized');
+          throw new Error('登录已过期，请点击「打开浏览器登录」重新登录');
+        }
+        throw error;
+      }
       const authlib = await ensureAuthlibInjector(runtime.settings.installDir, (message) =>
         report({ phase: 'prepare', percent: 3, message }),
       );

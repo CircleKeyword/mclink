@@ -140,7 +140,7 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
       throw unauthorized('账号不存在');
     }
 
-    const ttlSeconds = 7 * 24 * 3600;
+    const ttlSeconds = 30 * 24 * 3600;
     const session = createSession(user.id, { kind: 'oauth', client: body.client_id, ip: request.ip, ttlSeconds });
     audit(user.id, 'oauth.token', `client:${clientId}`);
     logger.info('OAuth 登录成功', { userId: user.id, clientId, ip: request.ip });

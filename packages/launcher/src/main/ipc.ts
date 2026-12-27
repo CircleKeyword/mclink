@@ -144,21 +144,64 @@ export function registerIpc(): void {
     runtime.window?.webContents.send('auth:changed');
   }
 
+  let refreshInFlight: Promise<AccountInfo | null> | null = null;
+
+  async function tryRefreshAccount(api: ServerApi): Promise<AccountInfo | null> {
+    if (refreshInFlight) return refreshInFlight;
+    const current = runtime.account;
+    if (!current?.refreshToken) return null;
+    refreshInFlight = (async () => {
+      try {
+        const refreshed = await api.refreshToken(current.refreshToken!);
+        const next: AccountInfo = {
+          user: refreshed.user,
+          token: refreshed.access_token,
+          refreshToken: refreshed.refresh_token ?? current.refreshToken,
+          expiresAt: new Date(Date.now() + refreshed.expires_in * 1000).toISOString(),
+        };
+        runtime.account = next;
+        saveAccount(next);
+        await applyForumCookie();
+        logEvent('auth', '使用 refresh_token 自动续期成功', { userId: next.user.id });
+        runtime.window?.webContents.send('auth:changed');
+        return next;
+      } catch (error) {
+        logError('auth', error, { step: 'refreshToken' });
+        if (error instanceof ApiError && (error.status === 401 || error.status === 400)) {
+          await clearAccount('refresh_token_rejected');
+          return null;
+        }
+        throw error;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+    return refreshInFlight;
+  }
+
   ipcMain.handle('account:get', async () => {
     runtime.account = loadAccount();
     const api = currentApi();
     if (api && runtime.account) {
+      const expiresMs = new Date(runtime.account.expiresAt).getTime();
+      const nearExpiry = Number.isFinite(expiresMs) && expiresMs - Date.now() < 5 * 60 * 1000;
       try {
-        const user = await api.me(runtime.account.token);
-        if (!user) {
-          await clearAccount('server_returned_null_user');
+        if (nearExpiry && runtime.account.refreshToken) {
+          await tryRefreshAccount(api);
         } else {
-          runtime.account = { ...runtime.account, user };
-          saveAccount(runtime.account);
+          const user = await api.me(runtime.account.token);
+          if (!user) {
+            const refreshed = await tryRefreshAccount(api);
+            if (!refreshed) await clearAccount('server_returned_null_user');
+          } else {
+            runtime.account = { ...runtime.account, user };
+            saveAccount(runtime.account);
+          }
         }
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
-          await clearAccount('token_unauthorized_on_startup');
+          const refreshed = await tryRefreshAccount(api);
+          if (!refreshed) await clearAccount('token_unauthorized_on_startup');
         } else {
           logError('auth', error, { step: 'verifyAccountOnStartup' });
         }
@@ -184,6 +227,7 @@ export function registerIpc(): void {
       const account: AccountInfo = {
         user,
         token: token.access_token,
+        refreshToken: token.refresh_token,
         expiresAt: new Date(Date.now() + token.expires_in * 1000).toISOString(),
       };
       step = 'saveAccount';
@@ -274,10 +318,16 @@ export function registerIpc(): void {
         mcSession = await api.getMcSession(runtime.account.token);
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
-          await clearAccount('mc_token_unauthorized');
-          throw new Error('登录已过期，请点击「打开浏览器登录」重新登录');
+          const refreshed = await tryRefreshAccount(api);
+          if (refreshed) {
+            mcSession = await api.getMcSession(refreshed.token);
+          } else {
+            await clearAccount('mc_token_unauthorized');
+            throw new Error('登录已过期，请点击「打开浏览器登录」重新登录');
+          }
+        } else {
+          throw error;
         }
-        throw error;
       }
       const authlib = await ensureAuthlibInjector(runtime.settings.installDir, (message) =>
         report({ phase: 'prepare', percent: 3, message }),

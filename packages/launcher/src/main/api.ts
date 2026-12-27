@@ -90,6 +90,19 @@ export class ServerApi {
     });
   }
 
+  refreshToken(refreshToken: string): Promise<OAuthTokenResponse> {
+    const params = new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: 'mclink-launcher',
+      refresh_token: refreshToken,
+    });
+    return this.request<OAuthTokenResponse>('/api/oauth/token', {
+      method: 'POST',
+      body: params.toString(),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    });
+  }
+
   getPackManifest(slug: string, version?: string): Promise<PackManifest> {
     const query = version ? `?version=${encodeURIComponent(version)}` : '';
     return this.request<PackManifest>(`/api/packs/${encodeURIComponent(slug)}/manifest${query}`);

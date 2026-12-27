@@ -6,7 +6,9 @@ import { createSession, findUserById, toPublicUser } from '../services/users.js'
 import { optionalAuth } from '../lib/auth.js';
 import {
   assertScope,
+  consumeRefreshToken,
   createAuthorizationCode,
+  createRefreshToken,
   exchangeAuthorizationCode,
   getClient,
   validateRedirect,
@@ -27,6 +29,7 @@ interface AuthorizeQuery {
 interface TokenBody {
   grant_type?: string;
   code?: string;
+  refresh_token?: string;
   redirect_uri?: string;
   client_id?: string;
   code_verifier?: string;
@@ -108,45 +111,68 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/oauth/token', async (request, reply): Promise<OAuthTokenResponse> => {
     const body = (request.body ?? {}) as TokenBody;
-    if ((body.grant_type ?? 'authorization_code') !== 'authorization_code') {
+    const grantType = body.grant_type ?? 'authorization_code';
+    const clientId = body.client_id || DEFAULT_LAUNCHER_ID;
+
+    let result;
+    if (grantType === 'authorization_code') {
+      if (!body.code) throw badRequest('缺少 code');
+      try {
+        result = exchangeAuthorizationCode({
+          clientId,
+          code: body.code,
+          redirectUri: body.redirect_uri ?? '',
+          codeVerifier: body.code_verifier,
+        });
+      } catch (error) {
+        logger.warn('OAuth 换取 Token 失败', {
+          clientId,
+          ip: request.ip,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+    } else if (grantType === 'refresh_token') {
+      if (!body.refresh_token) throw badRequest('缺少 refresh_token');
+      try {
+        result = consumeRefreshToken({
+          clientId,
+          refreshToken: body.refresh_token,
+        });
+      } catch (error) {
+        logger.warn('OAuth 刷新 Token 失败', {
+          clientId,
+          ip: request.ip,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+    } else {
       return reply.code(400).send({
         error: 'unsupported_grant_type',
-        message: '仅支持 authorization_code',
+        message: '仅支持 authorization_code 或 refresh_token',
       });
-    }
-    if (!body.code) throw badRequest('缺少 code');
-
-    const clientId = body.client_id || DEFAULT_LAUNCHER_ID;
-    let result;
-    try {
-      result = exchangeAuthorizationCode({
-        clientId,
-        code: body.code,
-        redirectUri: body.redirect_uri ?? '',
-        codeVerifier: body.code_verifier,
-      });
-    } catch (error) {
-      logger.warn('OAuth 换取 Token 失败', {
-        clientId,
-        ip: request.ip,
-        reason: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
     }
 
     const user = findUserById(result.userId);
-    if (!user) {
-      logger.warn('OAuth 换取 Token 失败：账号不存在', { userId: result.userId, clientId, ip: request.ip });
-      throw unauthorized('账号不存在');
+    if (!user || user.status === 'banned') {
+      logger.warn('OAuth 签发 Token 失败：账号不存在或已封禁', { userId: result.userId, clientId, ip: request.ip });
+      throw unauthorized('账号不可用');
     }
 
-    const ttlSeconds = 30 * 24 * 3600;
-    const session = createSession(user.id, { kind: 'oauth', client: body.client_id, ip: request.ip, ttlSeconds });
-    audit(user.id, 'oauth.token', `client:${clientId}`);
-    logger.info('OAuth 登录成功', { userId: user.id, clientId, ip: request.ip });
+    const ttlSeconds = 24 * 3600;
+    const session = createSession(user.id, { kind: 'oauth', client: clientId, ip: request.ip, ttlSeconds });
+    const refreshToken = createRefreshToken({ clientId, userId: user.id, scope: result.scope });
+    audit(user.id, grantType === 'refresh_token' ? 'oauth.refresh' : 'oauth.token', `client:${clientId}`);
+    logger.info(grantType === 'refresh_token' ? 'OAuth Token 已刷新' : 'OAuth 登录成功', {
+      userId: user.id,
+      clientId,
+      ip: request.ip,
+    });
 
     return {
       access_token: session.token,
+      refresh_token: refreshToken,
       token_type: 'Bearer',
       expires_in: ttlSeconds,
       scope: result.scope,

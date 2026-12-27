@@ -116,8 +116,62 @@ export function exchangeAuthorizationCode(input: {
   });
 }
 
+const REFRESH_TOKEN_TTL_SECONDS = 90 * 24 * 3600;
+
+export function createRefreshToken(input: {
+  clientId: string;
+  userId: number;
+  scope: string;
+  ttlSeconds?: number;
+}): string {
+  const token = randomToken(32);
+  const now = new Date();
+  const ttl = input.ttlSeconds ?? REFRESH_TOKEN_TTL_SECONDS;
+  const expiresAt = new Date(now.getTime() + ttl * 1000);
+  run(
+    `INSERT INTO oauth_refresh_tokens (token_hash, client_id, user_id, scope, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    sha256Hex(token),
+    input.clientId,
+    input.userId,
+    input.scope,
+    expiresAt.toISOString(),
+    now.toISOString(),
+  );
+  return token;
+}
+
+export function consumeRefreshToken(input: { clientId: string; refreshToken: string }): ExchangeResult {
+  return tx(() => {
+    const hash = sha256Hex(input.refreshToken);
+    const row = get<{
+      token_hash: string;
+      client_id: string;
+      user_id: number;
+      scope: string;
+      expires_at: string;
+      used_at: string | null;
+    }>('SELECT * FROM oauth_refresh_tokens WHERE token_hash = ?', hash);
+
+    if (!row) throw unauthorized('refresh_token 无效');
+    if (row.used_at) throw unauthorized('refresh_token 已被使用');
+    if (new Date(row.expires_at).getTime() < Date.now()) throw unauthorized('refresh_token 已过期');
+    if (row.client_id !== input.clientId) throw unauthorized('refresh_token 与客户端不匹配');
+
+    const update = run(
+      'UPDATE oauth_refresh_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL',
+      new Date().toISOString(),
+      hash,
+    );
+    if (update.changes !== 1) throw unauthorized('refresh_token 已被使用');
+    return { userId: row.user_id, scope: row.scope };
+  });
+}
+
 export function cleanExpiredCodes(): void {
-  run('DELETE FROM oauth_codes WHERE expires_at < ?', new Date().toISOString());
+  const now = new Date().toISOString();
+  run('DELETE FROM oauth_codes WHERE expires_at < ?', now);
+  run('DELETE FROM oauth_refresh_tokens WHERE expires_at < ?', now);
 }
 
 export function assertScope(scope: string): string[] {

@@ -12,6 +12,7 @@ import {
   validateRedirect,
 } from '../services/oauth.js';
 import { audit } from '../services/audit.js';
+import { logger } from '../lib/logger.js';
 
 interface AuthorizeQuery {
   client_id?: string;
@@ -56,6 +57,7 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
       // 只看 Accept 不够：部分浏览器/系统「打开链接」发的是 `*/*`，那样会落到 401 分支，
       // 玩家登录完看到的是一行「请先登录」，看起来就像登录没生效。
       const looksLikeBrowser = accept.includes('text/html') || /Mozilla|Chrome|Chromium|Safari|Firefox|Edg|OPR/i.test(agent);
+      logger.info('OAuth 授权需要登录', { looksLikeBrowser, ip: request.ip });
       if (looksLikeBrowser) {
         const next = request.url.replace(/^\/+/, '/');
         return reply.code(302).header('location', `/login?next=${encodeURIComponent(next)}`).send();
@@ -96,6 +98,7 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
       codeChallengeMethod: query.code_challenge_method,
     });
     audit(user.id, 'oauth.authorize', `client:${clientId}`);
+    logger.info('OAuth 授权码已签发', { userId: user.id, clientId, ip: request.ip });
 
     const target = new URL(redirectUri);
     target.searchParams.set('code', code);
@@ -113,19 +116,34 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
     }
     if (!body.code) throw badRequest('缺少 code');
 
-    const result = exchangeAuthorizationCode({
-      clientId: body.client_id || DEFAULT_LAUNCHER_ID,
-      code: body.code,
-      redirectUri: body.redirect_uri ?? '',
-      codeVerifier: body.code_verifier,
-    });
+    const clientId = body.client_id || DEFAULT_LAUNCHER_ID;
+    let result;
+    try {
+      result = exchangeAuthorizationCode({
+        clientId,
+        code: body.code,
+        redirectUri: body.redirect_uri ?? '',
+        codeVerifier: body.code_verifier,
+      });
+    } catch (error) {
+      logger.warn('OAuth 换取 Token 失败', {
+        clientId,
+        ip: request.ip,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    }
 
     const user = findUserById(result.userId);
-    if (!user) throw unauthorized('账号不存在');
+    if (!user) {
+      logger.warn('OAuth 换取 Token 失败：账号不存在', { userId: result.userId, clientId, ip: request.ip });
+      throw unauthorized('账号不存在');
+    }
 
     const ttlSeconds = 7 * 24 * 3600;
     const session = createSession(user.id, { kind: 'oauth', client: body.client_id, ip: request.ip, ttlSeconds });
-    audit(user.id, 'oauth.token', `client:${body.client_id ?? DEFAULT_LAUNCHER_ID}`);
+    audit(user.id, 'oauth.token', `client:${clientId}`);
+    logger.info('OAuth 登录成功', { userId: user.id, clientId, ip: request.ip });
 
     return {
       access_token: session.token,

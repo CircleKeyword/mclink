@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { shell } from 'electron';
 import type { AddressInfo } from 'node:net';
+import { logEvent } from './log.js';
 
 function base64Url(buffer: Buffer): string {
   return buffer.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -59,6 +60,7 @@ export async function authorizeLoopback(baseUrl: string, timeoutMs = 5 * 60 * 10
 
   const result = await new Promise<AuthorizeResult>((resolve, reject) => {
     const fail = (error: Error) => {
+      logEvent('oauth', 'OAuth 授权失败', { reason: error.message });
       cleanup();
       reject(error);
     };
@@ -73,6 +75,12 @@ export async function authorizeLoopback(baseUrl: string, timeoutMs = 5 * 60 * 10
       const error = url.searchParams.get('error');
       const code = url.searchParams.get('code');
       const returnedState = url.searchParams.get('state');
+      logEvent('oauth', '收到本地回调', {
+        hasError: Boolean(error),
+        error: error ?? undefined,
+        hasCode: Boolean(code),
+        stateMatch: returnedState === state,
+      });
       if (error) {
         res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
         res.end(FAIL_HTML(error));
@@ -110,6 +118,7 @@ export async function authorizeLoopback(baseUrl: string, timeoutMs = 5 * 60 * 10
         return;
       }
       const redirectUri = `http://127.0.0.1:${port}/callback`;
+      logEvent('oauth', '已启动本地回调监听', { port, baseUrl });
       const authorizeUrl = new URL('/api/oauth/authorize', baseUrl);
       authorizeUrl.searchParams.set('response_type', 'code');
       authorizeUrl.searchParams.set('client_id', 'mclink-launcher');

@@ -84,6 +84,7 @@ const authRoutes: FastifyPluginAsync = async (app) => {
 
       const input = parse(registerInputSchema, request.body);
       if (!verifyCode(input.email, input.emailCode, 'register')) {
+        logger.warn('注册验证码校验失败', { email: input.email, ip: request.ip });
         throw badRequest('邮箱验证码不正确或已过期');
       }
       const user = createUser({
@@ -108,7 +109,17 @@ const authRoutes: FastifyPluginAsync = async (app) => {
       if (!config.initialized) throw notInitialized();
 
       const input = parse(loginInputSchema, request.body);
-      const user = verifyLogin(input.account, input.password);
+      let user;
+      try {
+        user = verifyLogin(input.account, input.password);
+      } catch (error) {
+        logger.warn('网页登录失败', {
+          account: input.account,
+          ip: request.ip,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
       touchLogin(user.id);
       const session = createSession(user.id, { kind: 'web', ip: request.ip });
       setSessionCookie(reply, session.token, session.expiresAt, config.site.publicUrl.startsWith('https://'));

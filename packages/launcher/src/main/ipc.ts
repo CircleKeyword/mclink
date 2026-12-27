@@ -13,6 +13,7 @@ import { ensureInstallDir, loadAccount, loadSettings, saveAccount, saveSettings 
 import { detectAllJava, detectJava } from './java.js';
 import { cancelAllDownloads } from './download.js';
 import { launchGame } from './minecraft.js';
+import { logError, logEvent } from './log.js';
 import { authorizeLoopback } from './oauth.js';
 import { listLocalPacks, packDir, readLocalPack, syncPack } from './pack.js';
 
@@ -60,6 +61,7 @@ async function buildState(): Promise<AppState> {
       reachable = false;
       runtime.config = null;
       error = cause instanceof Error ? cause.message : String(cause);
+      logError('server', cause, { url: api.baseUrl });
     }
   }
   runtime.serverError = error;
@@ -95,7 +97,7 @@ async function applyForumCookie(): Promise<void> {
       secure: base.startsWith('https://'),
       ...(Number.isFinite(expiration) ? { expirationDate: expiration } : {}),
     })
-    .catch(() => undefined);
+    .catch((error) => logError('forum-cookie', error, { url: base }));
 }
 
 export function bindWindow(window: BrowserWindow): void {
@@ -116,6 +118,7 @@ export function registerIpc(): void {
 
   ipcMain.handle('server:set', async (_event, url: string) => {
     const api = new ServerApi(url);
+    logEvent('server', '切换服务器地址', { url: api.baseUrl });
     runtime.settings = { ...runtime.settings, serverUrl: api.baseUrl };
     saveSettings(runtime.settings);
     runtime.serverError = null;
@@ -141,28 +144,40 @@ export function registerIpc(): void {
   ipcMain.handle('auth:login', async () => {
     const api = currentApi();
     if (!api) throw new Error('请先填写服务器地址');
-    const result = await authorizeLoopback(api.baseUrl);
-    const token = await api.exchangeCode({
-      code: result.code,
-      codeVerifier: result.verifier,
-      redirectUri: result.redirectUri,
-    });
-    const user = token.user;
-    const account: AccountInfo = {
-      user,
-      token: token.access_token,
-      expiresAt: new Date(Date.now() + token.expires_in * 1000).toISOString(),
-    };
-    runtime.account = account;
-    saveAccount(account);
-    await applyForumCookie();
-    // 通知渲染层重建内嵌论坛：webview 里的页面不会因为 cookie 变化自己刷新，
-    // 不重建的话玩家登录完点发帖仍会被判「未登录」。
-    runtime.window?.webContents.send('auth:changed');
-    return account;
+    logEvent('auth', '开始 OAuth 登录', { serverUrl: api.baseUrl });
+    let step = 'loopback';
+    try {
+      const result = await authorizeLoopback(api.baseUrl);
+      step = 'exchangeCode';
+      const token = await api.exchangeCode({
+        code: result.code,
+        codeVerifier: result.verifier,
+        redirectUri: result.redirectUri,
+      });
+      const user = token.user;
+      const account: AccountInfo = {
+        user,
+        token: token.access_token,
+        expiresAt: new Date(Date.now() + token.expires_in * 1000).toISOString(),
+      };
+      step = 'saveAccount';
+      runtime.account = account;
+      saveAccount(account);
+      step = 'applyForumCookie';
+      await applyForumCookie();
+      logEvent('auth', '登录成功', { userId: user.id, mcName: user.mcName });
+      // 通知渲染层重建内嵌论坛：webview 里的页面不会因为 cookie 变化自己刷新，
+      // 不重建的话玩家登录完点发帖仍会被判「未登录」。
+      runtime.window?.webContents.send('auth:changed');
+      return account;
+    } catch (error) {
+      logError('auth', error, { step, serverUrl: api.baseUrl });
+      throw error;
+    }
   });
 
   ipcMain.handle('auth:logout', async () => {
+    logEvent('auth', '退出登录', { userId: runtime.account?.user.id });
     runtime.account = null;
     saveAccount(null);
     await applyForumCookie();
@@ -181,6 +196,7 @@ export function registerIpc(): void {
     const api = currentApi();
     if (!api) throw new Error('请先填写服务器地址');
     ensureInstallDir(runtime.settings.installDir);
+    logEvent('pack', '开始同步整合包', { slug, version: version ?? 'latest' });
     try {
       const result = await syncPack(api, {
         slug,
@@ -190,8 +206,16 @@ export function registerIpc(): void {
       });
       runtime.settings = { ...runtime.settings, lastPackSlug: slug };
       saveSettings(runtime.settings);
+      logEvent('pack', '整合包同步完成', {
+        slug,
+        version: result.version,
+        files: result.files,
+        downloaded: result.downloaded,
+        removed: result.removed,
+      });
       return result;
     } catch (error) {
+      logError('pack', error, { slug, version: version ?? 'latest' });
       // 同步失败也丢进「游戏日志」面板：玩家截图/复制这一块就能把原因发出来
       const message = error instanceof Error ? error.message : String(error);
       send('game:log', `[同步失败] ${message}\n`);
@@ -216,41 +240,49 @@ export function registerIpc(): void {
 
     const report = (progress: LaunchProgress) => send('launch:progress', progress);
     report({ phase: 'prepare', percent: 0, message: '准备启动…' });
+    logEvent('launch', '开始启动游戏', { slug, version: local.version, mc: pack.minecraft, loader: pack.loader.type });
 
-    const mcSession = await api.getMcSession(runtime.account.token);
-    const authlib = await ensureAuthlibInjector(runtime.settings.installDir, (message) =>
-      report({ phase: 'prepare', percent: 3, message }),
-    );
+    try {
+      const mcSession = await api.getMcSession(runtime.account.token);
+      const authlib = await ensureAuthlibInjector(runtime.settings.installDir, (message) =>
+        report({ phase: 'prepare', percent: 3, message }),
+      );
 
-    const targetDir = packDir(runtime.settings.installDir, slug);
-    const game = await launchGame({
-      installDir: runtime.settings.installDir,
-      packDir: targetDir,
-      minecraft: pack.minecraft,
-      loader: { type: pack.loader.type, version: pack.loader.version ?? '' },
-      javaMajor: pack.javaMajor || 17,
-      javaPath: runtime.settings.javaPath,
-      memory: { min: runtime.settings.minMemoryMb, max: runtime.settings.maxMemoryMb },
-      account: { name: mcSession.selectedProfile.name, uuid: mcSession.selectedProfile.id },
-      accessToken: mcSession.accessToken,
-      clientToken: mcSession.clientToken,
-      apiRoot: mcSession.apiRoot,
-      authlibPath: authlib,
-      onProgress: report,
-      onLog: (line) => send('game:log', line),
-    });
+      const targetDir = packDir(runtime.settings.installDir, slug);
+      const game = await launchGame({
+        installDir: runtime.settings.installDir,
+        packDir: targetDir,
+        minecraft: pack.minecraft,
+        loader: { type: pack.loader.type, version: pack.loader.version ?? '' },
+        javaMajor: pack.javaMajor || 17,
+        javaPath: runtime.settings.javaPath,
+        memory: { min: runtime.settings.minMemoryMb, max: runtime.settings.maxMemoryMb },
+        account: { name: mcSession.selectedProfile.name, uuid: mcSession.selectedProfile.id },
+        accessToken: mcSession.accessToken,
+        clientToken: mcSession.clientToken,
+        apiRoot: mcSession.apiRoot,
+        authlibPath: authlib,
+        onProgress: report,
+        onLog: (line) => send('game:log', line),
+      });
 
-    runningGamePid = game.pid;
-    game.process.on('exit', (code) => {
-      runningGamePid = null;
-      send('launch:progress', { phase: 'exit', percent: 100, message: `游戏已退出（代码 ${code ?? 0}）` });
-    });
+      runningGamePid = game.pid;
+      logEvent('launch', '游戏进程已启动', { slug, pid: game.pid });
+      game.process.on('exit', (code) => {
+        runningGamePid = null;
+        logEvent('launch', '游戏进程已退出', { slug, code: code ?? 0 });
+        send('launch:progress', { phase: 'exit', percent: 100, message: `游戏已退出（代码 ${code ?? 0}）` });
+      });
 
-    if (runtime.settings.minimizeOnLaunch) {
-      const win = runtime.window;
-      if (win && !win.isDestroyed()) win.minimize();
+      if (runtime.settings.minimizeOnLaunch) {
+        const win = runtime.window;
+        if (win && !win.isDestroyed()) win.minimize();
+      }
+      return { pid: game.pid };
+    } catch (error) {
+      logError('launch', error, { slug });
+      throw error;
     }
-    return { pid: game.pid };
   });
 
   ipcMain.handle('java:detect', async (_event, explicit?: string | null) => detectJava(explicit ?? null));

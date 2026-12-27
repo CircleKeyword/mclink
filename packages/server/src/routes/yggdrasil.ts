@@ -4,6 +4,7 @@ import { getConfig } from '../config.js';
 import { badRequest } from '../lib/errors.js';
 import { getDataDir } from '../lib/paths.js';
 import { signaturePublicKey } from '../services/signing.js';
+import { logger } from '../lib/logger.js';
 import { parse } from '../lib/validate.js';
 import {
   authenticate,
@@ -62,7 +63,16 @@ const yggdrasilRoutes: FastifyPluginAsync = async (app) => {
 
   app.post(`${base}/authserver/authenticate`, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const input = parse(credentialsSchema, request.body);
-    return authenticate(input.username, input.password);
+    try {
+      return authenticate(input.username, input.password);
+    } catch (error) {
+      logger.warn('Yggdrasil 登录失败', {
+        username: input.username,
+        ip: request.ip,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    }
   });
 
   app.post(`${base}/authserver/refresh`, async (request) => {

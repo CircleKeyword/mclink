@@ -208,19 +208,29 @@ export function createSession(
   return { token, expiresAt: expiresAt.toISOString() };
 }
 
+const SLIDING_EXTEND_THRESHOLD_MS = 15 * 24 * 3600 * 1000;
+const SLIDING_TTL_MS = 30 * 24 * 3600 * 1000;
+
 export function resolveSession(token: string): { user: UserRow; sessionKind: string } | null {
   if (!token) return null;
+  const hash = sha256Hex(token);
   const row = get<{ user_id: number; kind: string; expires_at: string }>(
     'SELECT user_id, kind, expires_at FROM sessions WHERE token_hash = ?',
-    sha256Hex(token),
+    hash,
   );
   if (!row) return null;
-  if (new Date(row.expires_at).getTime() < Date.now()) {
+  const now = Date.now();
+  const expiresAtMs = new Date(row.expires_at).getTime();
+  if (expiresAtMs < now) {
     revokeSessionToken(token);
     return null;
   }
   const user = findUserById(row.user_id);
   if (!user || user.status === 'banned') return null;
+  // 活跃会话自动滑动续期：剩余不足 15 天时顺延到 30 天，避免活跃玩家定期被迫重登
+  if (expiresAtMs - now < SLIDING_EXTEND_THRESHOLD_MS) {
+    run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', new Date(now + SLIDING_TTL_MS).toISOString(), hash);
+  }
   return { user, sessionKind: row.kind };
 }
 

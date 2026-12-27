@@ -1,5 +1,15 @@
 import type { McSession, OAuthTokenResponse, PackManifest, PublicConfig, PublicUser } from '@mclink/shared';
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 export class ServerApi {
   readonly baseUrl: string;
 
@@ -33,7 +43,7 @@ export class ServerApi {
         const data = text.length > 0 ? (JSON.parse(text) as unknown) : null;
         if (!response.ok) {
           const record = (data ?? {}) as { message?: string; error?: string };
-          throw new Error(record.message ?? record.error ?? `请求失败（HTTP ${response.status}）`);
+          throw new ApiError(response.status, record.message ?? record.error ?? `请求失败（HTTP ${response.status}）`);
         }
         return data as T;
       } catch (error) {

@@ -62,6 +62,18 @@ CREATE TABLE IF NOT EXISTS oauth_codes (
   used_at               TEXT
 );
 
+CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
+  token_hash TEXT PRIMARY KEY,
+  client_id  TEXT NOT NULL,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  scope      TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at    TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_rt_user ON oauth_refresh_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_rt_expires ON oauth_refresh_tokens(expires_at);
+
 CREATE TABLE IF NOT EXISTS yggdrasil_tokens (
   access_token TEXT PRIMARY KEY,
   client_token TEXT NOT NULL,

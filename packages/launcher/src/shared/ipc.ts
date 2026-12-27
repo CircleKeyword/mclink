@@ -17,6 +17,7 @@ export interface LauncherSettings {
 export interface AccountInfo {
   user: PublicUser;
   token: string;
+  refreshToken?: string;
   expiresAt: string;
 }
 

@@ -1,0 +1,33 @@
+name: 功能建议
+description: 为 MCLink 提出新功能或改进建议
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: 涉及模块
+      options:
+        - 启动器 (Launcher)
+        - 服务端 (Server)
+        - 网页论坛 (Web)
+        - MC 服务端插件 (Plugin)
+        - 整体 / 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 希望解决什么问题
+      placeholder: 描述当前遇到的不便或使用场景...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望的实现方式
+      placeholder: 描述你希望的功能或交互...
+    validations:
+      required: false

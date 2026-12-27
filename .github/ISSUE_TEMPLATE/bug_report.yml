@@ -1,0 +1,66 @@
+name: Bug 反馈
+description: 报告启动器、服务端、网页论坛或 MC 插件的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先确认是否已升级到 [最新版本](https://github.com/CircleKeyword/mclink/releases)，并避免在日志中粘贴密码、Token 或 `serverKey`。
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: 问题所在模块
+      options:
+        - 启动器 (Launcher)
+        - 服务端 (Server)
+        - 网页论坛 (Web)
+        - MC 服务端插件 (Plugin)
+        - CI / 发版 / 文档
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: MCLink 版本
+      placeholder: 例如：v0.1.19
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 操作系统、架构、Java / Node / MC 加载器版本（按需填写）
+      placeholder: 例如：Windows 11 x64 / Java 17 / Forge 1.20.1-47.4.18
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开...
+        2. 点击...
+        3. 出现...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为 vs 实际行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 启动器可从「游戏日志」面板复制；服务端日志请先去除敏感信息。
+      render: text
+    validations:
+      required: false

@@ -3,6 +3,7 @@ import type { MinecraftServerStatus } from '@mclink/shared';
 
 const PROTOCOL_VERSION = 760;
 const CACHE_TTL_MS = 30_000;
+const MAX_STATUS_BYTES = 1024 * 1024;
 
 interface CacheEntry {
   value: MinecraftServerStatus;
@@ -80,6 +81,7 @@ export async function pingMinecraft(host: string, port: number, timeoutMs = 4000
   const status = await new Promise<MinecraftServerStatus>((resolve) => {
     let settled = false;
     const chunks: Buffer[] = [];
+    let receivedBytes = 0;
     const socket = new net.Socket();
 
     const finish = (value: MinecraftServerStatus) => {
@@ -108,6 +110,10 @@ export async function pingMinecraft(host: string, port: number, timeoutMs = 4000
     });
 
     socket.on('data', (chunk) => {
+      receivedBytes += chunk.length;
+      if (receivedBytes > MAX_STATUS_BYTES) {
+        return finish(offlineStatus(host, port, Date.now() - started));
+      }
       chunks.push(chunk);
       const buffer = Buffer.concat(chunks);
       const length = readVarInt(buffer, 0);

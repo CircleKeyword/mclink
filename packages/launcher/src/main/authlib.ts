@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { downloadFile, ensureDir, readJson } from './download.js';
 
@@ -37,23 +37,28 @@ export async function ensureAuthlibInjector(installDir: string, onStatus?: (mess
     return target;
   }
 
+  const staging = `${target}.download`;
   let lastError: unknown = null;
   for (const source of METADATA_SOURCES) {
     try {
+      rmSync(staging, { force: true });
       onStatus?.('正在获取 authlib-injector 版本信息…');
       const meta = await readJson<ArtifactMeta>(source);
       if (!meta.download_url) throw new Error('版本信息缺少下载地址');
       onStatus?.(`正在下载 authlib-injector ${meta.version ?? ''}…`);
-      await downloadFile(meta.download_url, target);
+      await downloadFile(meta.download_url, staging);
       if (meta.checksums?.sha256) {
-        const actual = await sha256File(target);
+        const actual = await sha256File(staging);
         if (actual.toLowerCase() !== meta.checksums.sha256.toLowerCase()) {
           throw new Error('authlib-injector 校验失败');
         }
       }
-      if (statSync(target).size < 100_000) throw new Error('下载到的 authlib-injector 文件不完整');
+      if (statSync(staging).size < 100_000) throw new Error('下载到的 authlib-injector 文件不完整');
+      rmSync(target, { force: true });
+      renameSync(staging, target);
       return target;
     } catch (error) {
+      rmSync(staging, { force: true });
       lastError = error;
     }
   }

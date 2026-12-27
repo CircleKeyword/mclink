@@ -322,7 +322,8 @@ export function createReply(input: { threadId: number; userId: number; content: 
 
   const now = new Date().toISOString();
   const postId = tx(() => {
-    const floor = thread.reply_count + 2;
+    const maxRow = get<{ m: number | null }>('SELECT MAX(floor) AS m FROM posts WHERE thread_id = ?', thread.id);
+    const floor = (maxRow?.m ?? 1) + 1;
     const result = run(
       'INSERT INTO posts (thread_id, user_id, content, floor, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
       thread.id,
@@ -373,7 +374,11 @@ export function getPost(postId: number): PostRow {
 
 export function updatePost(postId: number, actor: { id: number; role: Role }, content: string): void {
   const post = getPost(postId);
+  if (post.deleted === 1) throw forbidden('已删除的楼层无法编辑');
+  const thread = get<{ locked: number; deleted: number }>('SELECT locked, deleted FROM threads WHERE id = ?', post.thread_id);
+  if (!thread || thread.deleted === 1) throw notFound('帖子不存在');
   const isAdmin = actor.role === 'admin' || actor.role === 'moderator';
+  if (thread.locked === 1 && !isAdmin) throw forbidden('该帖子已锁定，无法编辑');
   if (post.user_id !== actor.id && !isAdmin) throw forbidden('只能编辑自己的楼层');
   run('UPDATE posts SET content = ?, updated_at = ? WHERE id = ?', content.trim(), new Date().toISOString(), postId);
 }

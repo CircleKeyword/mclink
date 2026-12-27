@@ -48,10 +48,10 @@ function clampMemory(value: number): number {
   return Math.min(Math.max(Math.round(value), 512), 65536);
 }
 
-function writeAtomic(file: string, content: string): void {
+function writeAtomic(file: string, content: string, mode?: number): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
-  writeFileSync(tmp, content, 'utf8');
+  writeFileSync(tmp, content, mode ? { encoding: 'utf8', mode } : 'utf8');
   renameSync(tmp, file);
 }
 
@@ -68,15 +68,15 @@ export function ensureInstallDir(dir: string): string {
 export function saveAccount(account: AccountInfo | null): void {
   const file = accountFile();
   if (!account) {
-    writeAtomic(file, '');
+    writeAtomic(file, '', 0o600);
     return;
   }
   const payload = JSON.stringify(account);
   if (safeStorage.isEncryptionAvailable()) {
-    writeAtomic(file, `enc:${safeStorage.encryptString(payload).toString('base64')}`);
+    writeAtomic(file, `enc:${safeStorage.encryptString(payload).toString('base64')}`, 0o600);
     return;
   }
-  writeAtomic(file, `raw:${payload}`);
+  writeAtomic(file, `raw:${payload}`, 0o600);
 }
 
 export function loadAccount(): AccountInfo | null {

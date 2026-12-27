@@ -128,7 +128,8 @@ export function updateUserFields(
     );
   }
   if (patch.mcUuid !== undefined) {
-    const uuid = patch.mcUuid === null ? offlineUuid(user.mc_name) : normalizeUuid(patch.mcUuid);
+    const effectiveMcName = patch.mcName ?? user.mc_name;
+    const uuid = patch.mcUuid === null ? offlineUuid(effectiveMcName) : normalizeUuid(patch.mcUuid);
     const existing = findUserByUuid(uuid);
     if (existing && existing.id !== userId) throw conflict('该 UUID 已被其他账号绑定');
     run('UPDATE users SET mc_uuid = ? WHERE id = ?', uuid, userId);

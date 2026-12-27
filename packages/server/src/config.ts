@@ -166,7 +166,7 @@ export function saveConfig(config: AppConfig, dataDir = resolveDataDir()): void 
   fs.mkdirSync(dataDir, { recursive: true });
   const target = configPath(dataDir);
   const tmp = `${target}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(config, null, 2), 'utf8');
+  fs.writeFileSync(tmp, JSON.stringify(config, null, 2), { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(tmp, target);
 }
 

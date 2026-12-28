@@ -10,6 +10,7 @@ import {
   SettingOutlined,
   UserOutlined,
 } from '@ant-design/icons';
+import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../session';
 import { brandText } from '../theme';
@@ -20,6 +21,30 @@ export function AppShell() {
   const { config, user, isAdmin, signOut } = useSession();
   const location = useLocation();
   const navigate = useNavigate();
+  const [embedded, setEmbedded] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('embed') === '1') {
+        window.sessionStorage.setItem('mclink:embed', '1');
+        return true;
+      }
+      return window.sessionStorage.getItem('mclink:embed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('embed') === '1') {
+      try {
+        window.sessionStorage.setItem('mclink:embed', '1');
+      } catch {
+        /* ignore */
+      }
+      setEmbedded(true);
+    }
+  }, [location.search]);
 
   const items = [
     { key: '/', icon: <HomeOutlined />, label: <Link to="/">首页</Link> },
@@ -77,6 +102,7 @@ export function AppShell() {
           style={{ flex: 1, minWidth: 0, borderBottom: 'none' }}
         />
 
+        {!embedded ? (
         <Space size={12}>
           {config?.minecraft.host ? (
             <Tag color={config.features.packs ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
@@ -129,6 +155,7 @@ export function AppShell() {
             </Space>
           )}
         </Space>
+        ) : null}
       </Header>
 
       <Content style={{ padding: '24px 24px 8px', maxWidth: 1180, width: '100%', margin: '0 auto' }}>

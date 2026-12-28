@@ -36,6 +36,13 @@ export default function App(): JSX.Element {
   };
 
   useEffect(() => {
+    const off = window.mclink.onAuthChanged(() => {
+      void refresh(false);
+    });
+    return off;
+  }, []);
+
+  useEffect(() => {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
     void (async () => {

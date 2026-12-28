@@ -83,7 +83,8 @@
     },
     "linux": {
       "target": [
-        "deb"
+        "deb",
+        "AppImage"
       ],
       "category": "Game",
       "maintainer": "MCLink contributors <w369869659@outlook.com>"

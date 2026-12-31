@@ -1,10 +1,13 @@
 import {
   ApiOutlined,
   CopyOutlined,
+  DeleteOutlined,
   IdcardOutlined,
   KeyOutlined,
   LogoutOutlined,
   SafetyOutlined,
+  SkinOutlined,
+  UploadOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import {
@@ -17,14 +20,16 @@ import {
   Descriptions,
   Form,
   Input,
+  Radio,
   Row,
   Space,
   Tag,
   Typography,
+  Upload,
 } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { PublicUser } from '@mclink/shared';
+import type { PublicUser, SkinModel } from '@mclink/shared';
 import { api, ApiError } from '../api';
 import { useSession } from '../session';
 
@@ -38,8 +43,76 @@ export default function ProfilePage() {
   const [passwordForm] = Form.useForm<{ currentPassword: string; newPassword: string; confirm: string }>();
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [savingTexture, setSavingTexture] = useState(false);
 
   if (!user) return null;
+
+  const skinModel: SkinModel = user.skinModel === 'slim' ? 'slim' : 'default';
+
+  const handleUploadSkin = async (file: File) => {
+    setSavingTexture(true);
+    try {
+      const result = await api.uploadSkin(file, skinModel);
+      applyUser(result.user);
+      message.success('皮肤已更新');
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '皮肤上传失败');
+    } finally {
+      setSavingTexture(false);
+    }
+  };
+
+  const handleChangeModel = async (model: SkinModel) => {
+    setSavingTexture(true);
+    try {
+      const result = await api.updateSkinModel(model);
+      applyUser(result.user);
+      message.success(model === 'slim' ? '已切换为纤细模型（Alex）' : '已切换为经典模型（Steve）');
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '切换模型失败');
+    } finally {
+      setSavingTexture(false);
+    }
+  };
+
+  const handleDeleteSkin = async () => {
+    setSavingTexture(true);
+    try {
+      const result = await api.deleteSkin();
+      applyUser(result.user);
+      message.success('已清除自定义皮肤');
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '清除失败');
+    } finally {
+      setSavingTexture(false);
+    }
+  };
+
+  const handleUploadCape = async (file: File) => {
+    setSavingTexture(true);
+    try {
+      const result = await api.uploadCape(file);
+      applyUser(result.user);
+      message.success('披风已更新');
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '披风上传失败');
+    } finally {
+      setSavingTexture(false);
+    }
+  };
+
+  const handleDeleteCape = async () => {
+    setSavingTexture(true);
+    try {
+      const result = await api.deleteCape();
+      applyUser(result.user);
+      message.success('已清除披风');
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '清除失败');
+    } finally {
+      setSavingTexture(false);
+    }
+  };
 
   const updateProfile = async (values: { email?: string; mcName: string }) => {
     setSavingProfile(true);
@@ -200,6 +273,135 @@ export default function ProfilePage() {
           </Card>
         </Col>
       </Row>
+
+      <Card
+        title={
+          <Space>
+            <SkinOutlined />
+            皮肤与披风
+          </Space>
+        }
+      >
+        <Row gutter={[24, 16]}>
+          <Col xs={24} md={12}>
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <Text strong>角色皮肤</Text>
+              <div
+                style={{
+                  minHeight: 112,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: '#f5f7fa',
+                  border: '1px dashed #d9d9d9',
+                  borderRadius: 8,
+                  padding: 12,
+                }}
+              >
+                {user.skinUrl ? (
+                  <img
+                    src={user.skinUrl}
+                    alt="皮肤材质"
+                    style={{ width: 128, height: 128, objectFit: 'contain', imageRendering: 'pixelated' }}
+                  />
+                ) : (
+                  <Text type="secondary">未设置自定义皮肤</Text>
+                )}
+              </div>
+              <Radio.Group
+                value={skinModel}
+                disabled={savingTexture}
+                onChange={(event) => void handleChangeModel(event.target.value as SkinModel)}
+              >
+                <Radio value="default">经典（Steve 4px）</Radio>
+                <Radio value="slim">纤细（Alex 3px）</Radio>
+              </Radio.Group>
+              <Space>
+                <Upload
+                  accept=".png,image/png"
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    void handleUploadSkin(file);
+                    return false;
+                  }}
+                >
+                  <Button icon={<UploadOutlined />} loading={savingTexture}>
+                    上传皮肤 PNG
+                  </Button>
+                </Upload>
+                {user.skinUrl ? (
+                  <Button
+                    danger
+                    icon={<DeleteOutlined />}
+                    disabled={savingTexture}
+                    onClick={() => void handleDeleteSkin()}
+                  >
+                    清除
+                  </Button>
+                ) : null}
+              </Space>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                支持 64×64、64×32、128×128 或 128×64 PNG，不超过 256 KB。
+              </Text>
+            </Space>
+          </Col>
+
+          <Col xs={24} md={12}>
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <Text strong>披风</Text>
+              <div
+                style={{
+                  minHeight: 112,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: '#f5f7fa',
+                  border: '1px dashed #d9d9d9',
+                  borderRadius: 8,
+                  padding: 12,
+                }}
+              >
+                {user.capeUrl ? (
+                  <img
+                    src={user.capeUrl}
+                    alt="披风材质"
+                    style={{ width: 128, height: 64, objectFit: 'contain', imageRendering: 'pixelated' }}
+                  />
+                ) : (
+                  <Text type="secondary">未设置披风</Text>
+                )}
+              </div>
+              <Space>
+                <Upload
+                  accept=".png,image/png"
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    void handleUploadCape(file);
+                    return false;
+                  }}
+                >
+                  <Button icon={<UploadOutlined />} loading={savingTexture}>
+                    上传披风 PNG
+                  </Button>
+                </Upload>
+                {user.capeUrl ? (
+                  <Button
+                    danger
+                    icon={<DeleteOutlined />}
+                    disabled={savingTexture}
+                    onClick={() => void handleDeleteCape()}
+                  >
+                    清除
+                  </Button>
+                ) : null}
+              </Space>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                支持 64×32 或 128×64 PNG，不超过 256 KB。
+              </Text>
+            </Space>
+          </Col>
+        </Row>
+      </Card>
 
       <Card
         title={

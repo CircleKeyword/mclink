@@ -8,6 +8,7 @@ import type {
   PackSummary,
   PublicConfig,
   PublicUser,
+  SkinModel,
   ThreadDetail,
   ThreadListItem,
 } from '@mclink/shared';
@@ -180,6 +181,21 @@ export const api = {
     request<{ user: PublicUser }>('/api/auth/profile', { method: 'PATCH', body: input }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<{ ok: boolean }>('/api/auth/password', { body: { currentPassword, newPassword } }),
+  uploadSkin: (file: File, model: SkinModel) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('model', model);
+    return request<{ user: PublicUser }>('/api/auth/textures/skin', { method: 'POST', form });
+  },
+  updateSkinModel: (model: SkinModel) =>
+    request<{ user: PublicUser }>('/api/auth/textures/skin/model', { method: 'PATCH', body: { model } }),
+  deleteSkin: () => request<{ user: PublicUser }>('/api/auth/textures/skin', { method: 'DELETE' }),
+  uploadCape: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<{ user: PublicUser }>('/api/auth/textures/cape', { method: 'POST', form });
+  },
+  deleteCape: () => request<{ user: PublicUser }>('/api/auth/textures/cape', { method: 'DELETE' }),
 
   /* --------------------------------- 论坛 --------------------------------- */
   categories: () => request<{ items: ForumCategory[] }>('/api/forum/categories'),

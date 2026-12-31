@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS users (
   mc_name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
   mc_uuid       TEXT NOT NULL UNIQUE,
   avatar_color  TEXT NOT NULL DEFAULT '#1677ff',
+  skin_hash     TEXT,
+  skin_model    TEXT NOT NULL DEFAULT 'default',
+  cape_hash     TEXT,
   ban_reason    TEXT,
   created_at    TEXT NOT NULL,
   last_login_at TEXT
@@ -192,9 +195,19 @@ export function initDb(dataDir: string): DatabaseSync {
   fs.mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(path.join(dir, 'mclink.db'));
   db.exec(SCHEMA);
+  migrate(db);
   handle = db;
   seed(db);
   return db;
+}
+
+function migrate(db: DatabaseSync): void {
+  const columns = new Set(
+    (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((row) => row.name),
+  );
+  if (!columns.has('skin_hash')) db.exec('ALTER TABLE users ADD COLUMN skin_hash TEXT');
+  if (!columns.has('skin_model')) db.exec("ALTER TABLE users ADD COLUMN skin_model TEXT NOT NULL DEFAULT 'default'");
+  if (!columns.has('cape_hash')) db.exec('ALTER TABLE users ADD COLUMN cape_hash TEXT');
 }
 
 function seed(db: DatabaseSync): void {

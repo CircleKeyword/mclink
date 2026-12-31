@@ -27,6 +27,7 @@ import mcRoutes from './routes/mc.js';
 import yggdrasilRoutes from './routes/yggdrasil.js';
 import adminRoutes from './routes/admin.js';
 import downloadRoutes from './routes/downloads.js';
+import textureRoutes from './routes/textures.js';
 
 export interface BuildAppOptions {
   /** 覆盖前端静态目录，传 null 表示不托管前端 */
@@ -150,6 +151,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(yggdrasilRoutes);
   await app.register(adminRoutes);
   await app.register(downloadRoutes);
+  await app.register(textureRoutes);
 
   await app.register(fastifyStatic, {
     root: packsRoot(),
@@ -178,7 +180,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     app.setNotFoundHandler((request, reply) => {
       const url = request.url.split('?')[0] ?? '';
-      if (url.startsWith('/api/') || url.startsWith('/packs/files/') || url.startsWith('/downloads/')) {
+      if (url.startsWith('/api/') || url.startsWith('/packs/files/') || url.startsWith('/downloads/') || url.startsWith('/textures/')) {
         return reply.code(404).send({ error: 'not_found', message: '接口不存在' });
       }
       return reply.type('text/html').send(fs.createReadStream(path.join(webDist, 'index.html')));

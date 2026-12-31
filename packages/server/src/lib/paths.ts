@@ -16,6 +16,10 @@ export function tmpRoot(): string {
   return path.join(getDataDir(), 'tmp');
 }
 
+export function texturesRoot(): string {
+  return path.join(getDataDir(), 'textures');
+}
+
 export function packDir(slug: string): string {
   return path.join(packsRoot(), slug);
 }
@@ -27,6 +31,7 @@ export function versionDir(slug: string, version: string): string {
 export function ensureDataDirs(): void {
   fs.mkdirSync(packsRoot(), { recursive: true });
   fs.mkdirSync(tmpRoot(), { recursive: true });
+  fs.mkdirSync(texturesRoot(), { recursive: true });
 }
 
 /** 把相对路径解析到 root 内部，任何越界都直接拒绝 */

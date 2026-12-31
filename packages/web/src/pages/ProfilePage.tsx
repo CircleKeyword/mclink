@@ -13,7 +13,6 @@ import {
 import {
   Alert,
   App as AntApp,
-  Avatar,
   Button,
   Card,
   Col,
@@ -32,6 +31,7 @@ import { useNavigate } from 'react-router-dom';
 import type { PublicUser, SkinModel } from '@mclink/shared';
 import { api, ApiError } from '../api';
 import { useSession } from '../session';
+import { SkinBodyPreview, SkinHead } from '../components/SkinPreview';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -154,9 +154,12 @@ export default function ProfilePage() {
       <Card>
         <Row gutter={[20, 16]} align="middle">
           <Col flex="none">
-            <Avatar size={72} style={{ background: user.avatarColor, fontSize: 28 }}>
-              {user.username.slice(0, 1).toUpperCase()}
-            </Avatar>
+            <SkinHead
+              skinUrl={user.skinUrl}
+              size={72}
+              fallbackColor={user.avatarColor}
+              fallbackText={user.username.slice(0, 1).toUpperCase()}
+            />
           </Col>
           <Col flex="auto">
             <Space direction="vertical" size={4}>
@@ -298,11 +301,12 @@ export default function ProfilePage() {
                   padding: 12,
                 }}
               >
-                {user.skinUrl ? (
-                  <img
-                    src={user.skinUrl}
-                    alt="皮肤材质"
-                    style={{ width: 128, height: 128, objectFit: 'contain', imageRendering: 'pixelated' }}
+                {user.skinUrl || user.capeUrl ? (
+                  <SkinBodyPreview
+                    skinUrl={user.skinUrl}
+                    capeUrl={user.capeUrl}
+                    model={skinModel}
+                    scale={4}
                   />
                 ) : (
                   <Text type="secondary">未设置自定义皮肤</Text>

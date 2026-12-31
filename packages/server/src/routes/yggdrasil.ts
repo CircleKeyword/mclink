@@ -4,6 +4,7 @@ import { getConfig } from '../config.js';
 import { badRequest } from '../lib/errors.js';
 import { getDataDir } from '../lib/paths.js';
 import { signaturePublicKey } from '../services/signing.js';
+import { getSkinDomains } from '../services/textures.js';
 import { logger } from '../lib/logger.js';
 import { parse } from '../lib/validate.js';
 import {
@@ -55,7 +56,7 @@ const yggdrasilRoutes: FastifyPluginAsync = async (app) => {
         },
         feature: { non_email_login: true },
       },
-      skinDomains: [],
+      skinDomains: getSkinDomains(config.site.publicUrl),
       // authlib-injector 会解析这个公钥；给空串会直接报 Bad signature public key
       signaturePublickey: signaturePublicKey(getDataDir()),
     };

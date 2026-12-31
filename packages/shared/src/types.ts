@@ -9,6 +9,7 @@ export const DEFAULT_LAUNCHER_ID = 'mclink-launcher';
 export type Role = 'admin' | 'moderator' | 'member';
 export type UserStatus = 'active' | 'banned';
 export type LoaderType = 'vanilla' | 'fabric' | 'quilt' | 'forge';
+export type SkinModel = 'default' | 'slim';
 
 export interface Branding {
   /** 启动器名称。默认由服主部署的服务器地址（MC 主机名）派生，可在后台覆盖。 */
@@ -28,6 +29,9 @@ export interface PublicUser {
   mcName: string;
   mcUuid: string;
   avatarColor: string;
+  skinModel?: SkinModel;
+  skinUrl?: string | null;
+  capeUrl?: string | null;
   createdAt: string;
 }
 

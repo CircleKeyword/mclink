@@ -1,4 +1,5 @@
-import type { PublicUser, Role, UserStatus } from '@mclink/shared';
+import type { PublicUser, Role, SkinModel, UserStatus } from '@mclink/shared';
+import { removeTextureIfUnused, textureUrlPath } from './textures.js';
 import { all, get, run } from '../db.js';
 import { avatarColorFor, hashPassword, normalizeUuid, offlineUuid, randomToken, sha256Hex, verifyPassword } from '../lib/crypto.js';
 import { conflict, unauthorized } from '../lib/errors.js';
@@ -13,6 +14,9 @@ export interface UserRow {
   mc_name: string;
   mc_uuid: string;
   avatar_color: string;
+  skin_hash: string | null;
+  skin_model: SkinModel;
+  cape_hash: string | null;
   ban_reason: string | null;
   created_at: string;
   last_login_at: string | null;
@@ -28,6 +32,9 @@ export function toPublicUser(row: UserRow): PublicUser {
     mcName: row.mc_name,
     mcUuid: row.mc_uuid,
     avatarColor: row.avatar_color,
+    skinModel: row.skin_model === 'slim' ? 'slim' : 'default',
+    skinUrl: row.skin_hash ? textureUrlPath(row.skin_hash) : null,
+    capeUrl: row.cape_hash ? textureUrlPath(row.cape_hash) : null,
     createdAt: row.created_at,
   };
 }
@@ -249,6 +256,31 @@ export function cleanExpiredSessions(): void {
   run('DELETE FROM sessions WHERE expires_at < ?', new Date().toISOString());
 }
 
+export function updateUserTexture(
+  userId: number,
+  patch: { skinHash?: string | null; skinModel?: SkinModel; capeHash?: string | null },
+): UserRow {
+  const user = findUserById(userId);
+  if (!user) throw unauthorized('用户不存在');
+  if (patch.skinHash !== undefined) {
+    run('UPDATE users SET skin_hash = ? WHERE id = ?', patch.skinHash, userId);
+  }
+  if (patch.skinModel !== undefined) {
+    run('UPDATE users SET skin_model = ? WHERE id = ?', patch.skinModel, userId);
+  }
+  if (patch.capeHash !== undefined) {
+    run('UPDATE users SET cape_hash = ? WHERE id = ?', patch.capeHash, userId);
+  }
+  const updated = findUserById(userId);
+  if (!updated) throw new Error('用户材质更新失败');
+  return updated;
+}
+
 export function deleteUser(userId: number): void {
+  const user = findUserById(userId);
   run('DELETE FROM users WHERE id = ?', userId);
+  if (user) {
+    removeTextureIfUnused(user.skin_hash);
+    removeTextureIfUnused(user.cape_hash);
+  }
 }

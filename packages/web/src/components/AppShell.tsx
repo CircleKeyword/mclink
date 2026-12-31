@@ -1,4 +1,4 @@
-import { Avatar, Dropdown, Layout, Menu, Space, Typography, Button, Tag } from 'antd';
+import { Dropdown, Layout, Menu, Space, Typography, Button, Tag } from 'antd';
 import {
   AppstoreOutlined,
   CommentOutlined,
@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../session';
 import { brandText } from '../theme';
+import { SkinHead } from './SkinPreview';
 
 const { Header, Content, Footer } = Layout;
 
@@ -133,9 +134,12 @@ export function AppShell() {
               placement="bottomRight"
             >
               <Space style={{ cursor: 'pointer' }}>
-                <Avatar style={{ background: user.avatarColor }} size={34}>
-                  {user.username.slice(0, 1).toUpperCase()}
-                </Avatar>
+                <SkinHead
+                  skinUrl={user.skinUrl}
+                  size={34}
+                  fallbackColor={user.avatarColor}
+                  fallbackText={user.username.slice(0, 1).toUpperCase()}
+                />
                 <div style={{ lineHeight: 1.2 }}>
                   <div style={{ fontWeight: 600, fontSize: 13 }}>{user.mcName}</div>
                   <div style={{ fontSize: 12, color: '#8c8c8c' }}>

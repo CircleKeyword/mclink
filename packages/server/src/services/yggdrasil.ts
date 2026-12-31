@@ -3,6 +3,9 @@ import { get, run } from '../db.js';
 import { randomBytes } from 'node:crypto';
 import { YggdrasilError } from '../lib/errors.js';
 import { offlineUuid, stripUuid } from '../lib/crypto.js';
+import { getConfig } from '../config.js';
+import { getDataDir } from '../lib/paths.js';
+import { buildTexturesProperty } from './textures.js';
 import { findUserById, findUserByMcName, findUserByUuid, verifyLogin, type UserRow } from './users.js';
 
 const TOKEN_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -142,6 +145,11 @@ export interface HasJoinedResult {
   properties: Array<{ name: string; value: string; signature?: string }>;
 }
 
+function propertiesOf(user: UserRow): Array<{ name: string; value: string; signature?: string }> {
+  const prop = buildTexturesProperty(user, getConfig().site.publicUrl, getDataDir());
+  return prop ? [prop] : [];
+}
+
 export function hasJoined(serverId: string, username: string): HasJoinedResult | null {
   const row = get<{ access_token: string; expires_at: string }>(
     'SELECT access_token, expires_at FROM mc_joins WHERE server_id = ? AND username = ? COLLATE NOCASE',
@@ -157,13 +165,13 @@ export function hasJoined(serverId: string, username: string): HasJoinedResult |
   if (!token || token.valid !== 1) return null;
   const user = findUserById(token.user_id);
   if (!user || user.status === 'banned') return null;
-  return { ...profileOf(user), properties: [] };
+  return { ...profileOf(user), properties: propertiesOf(user) };
 }
 
 export function profile(uuid: string): HasJoinedResult {
   const user = findUserByUuid(uuid) ?? findUserByUuid(formatUuid(uuid));
   if (!user) throw new YggdrasilError(404, 'NotFound', 'Profile not found.');
-  return { ...profileOf(user), properties: [] };
+  return { ...profileOf(user), properties: propertiesOf(user) };
 }
 
 function formatUuid(raw: string): string {

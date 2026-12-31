@@ -1,4 +1,4 @@
-import type { McSession, OAuthTokenResponse, PackManifest, PublicConfig, PublicUser } from '@mclink/shared';
+import type { McSession, OAuthTokenResponse, PackManifest, PublicConfig, PublicUser, SkinModel } from '@mclink/shared';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -27,7 +27,9 @@ export class ServerApi {
   private async request<T>(pathname: string, init: RequestInit = {}, token?: string | null): Promise<T> {
     const headers = new Headers(init.headers);
     if (!headers.has('accept')) headers.set('accept', 'application/json');
-    if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
+    if (init.body && !(init.body instanceof FormData) && !headers.has('content-type')) {
+      headers.set('content-type', 'application/json');
+    }
     if (token) headers.set('authorization', `Bearer ${token}`);
 
     let lastError: unknown = null;
@@ -123,6 +125,32 @@ export class ServerApi {
 
   getMcSession(token: string): Promise<McSession> {
     return this.request<McSession>('/api/mc/token', { method: 'POST', body: '{}' }, token);
+  }
+
+  uploadTexture(
+    token: string,
+    kind: 'skin' | 'cape',
+    buffer: Buffer,
+    filename: string,
+    model?: SkinModel,
+  ): Promise<{ user: PublicUser }> {
+    const form = new FormData();
+    const blob = new Blob([new Uint8Array(buffer)], { type: 'image/png' });
+    form.append('file', blob, filename);
+    if (kind === 'skin' && model) form.append('model', model);
+    return this.request<{ user: PublicUser }>(`/api/auth/textures/${kind}`, { method: 'POST', body: form }, token);
+  }
+
+  updateSkinModel(token: string, model: SkinModel): Promise<{ user: PublicUser }> {
+    return this.request<{ user: PublicUser }>(
+      '/api/auth/textures/skin/model',
+      { method: 'PATCH', body: JSON.stringify({ model }) },
+      token,
+    );
+  }
+
+  deleteTexture(token: string, kind: 'skin' | 'cape'): Promise<{ user: PublicUser }> {
+    return this.request<{ user: PublicUser }>(`/api/auth/textures/${kind}`, { method: 'DELETE' }, token);
   }
 
   absolute(relativePath: string): string {

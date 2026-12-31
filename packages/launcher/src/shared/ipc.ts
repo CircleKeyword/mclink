@@ -1,4 +1,4 @@
-import type { PublicConfig, PublicUser } from '@mclink/shared';
+import type { PublicConfig, PublicUser, SkinModel } from '@mclink/shared';
 
 export interface LauncherSettings {
   /** 服务器地址，例如 https://mc.example.com */
@@ -89,6 +89,9 @@ export interface LauncherApi {
   launch(slug: string): Promise<{ pid: number }>;
   detectJava(path?: string): Promise<JavaInfo | null>;
   listJava(): Promise<JavaInfo[]>;
+  uploadTexture(kind: 'skin' | 'cape'): Promise<AppState | null>;
+  setSkinModel(model: SkinModel): Promise<AppState>;
+  deleteTexture(kind: 'skin' | 'cape'): Promise<AppState>;
   pickDirectory(): Promise<string | null>;
   pickFile(): Promise<string | null>;
   openExternal(url: string): Promise<void>;

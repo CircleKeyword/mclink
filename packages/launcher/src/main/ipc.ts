@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
+import type { SkinModel } from '@mclink/shared';
 import type {
   AccountInfo,
   AppState,
@@ -377,6 +379,66 @@ export function registerIpc(): void {
   ipcMain.handle('java:detect', async (_event, explicit?: string | null) => detectJava(explicit ?? null));
 
   ipcMain.handle('java:list', async () => detectAllJava());
+
+  async function withAuthRetry<T>(api: ServerApi, fn: (token: string) => Promise<T>): Promise<T> {
+    if (!runtime.account) throw new Error('请先登录账号');
+    try {
+      return await fn(runtime.account.token);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        const refreshed = await tryRefreshAccount(api);
+        if (refreshed) return fn(refreshed.token);
+        await clearAccount('texture_unauthorized');
+        throw new Error('登录已过期，请重新登录');
+      }
+      throw error;
+    }
+  }
+
+  ipcMain.handle('texture:upload', async (_event, kind: 'skin' | 'cape') => {
+    const api = currentApi();
+    if (!api) throw new Error('请先填写服务器地址');
+    if (!runtime.account) throw new Error('请先登录账号');
+    const result = await dialog.showOpenDialog({
+      properties: ['openFile'],
+      filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const filePath = result.filePaths[0];
+    const stat = fs.statSync(filePath);
+    if (stat.size > 256 * 1024) {
+      throw new Error('材质文件不能超过 256 KB');
+    }
+    const buffer = fs.readFileSync(filePath);
+    const filename = path.basename(filePath);
+    const currentModel: SkinModel = runtime.account.user.skinModel === 'slim' ? 'slim' : 'default';
+    const response = await withAuthRetry(api, (token) => api.uploadTexture(token, kind, buffer, filename, currentModel));
+    runtime.account = { ...runtime.account, user: response.user };
+    saveAccount(runtime.account);
+    logEvent('auth', `更新${kind === 'skin' ? '皮肤' : '披风'}成功`, { userId: response.user.id });
+    return buildState();
+  });
+
+  ipcMain.handle('texture:model', async (_event, model: SkinModel) => {
+    const api = currentApi();
+    if (!api) throw new Error('请先填写服务器地址');
+    if (!runtime.account) throw new Error('请先登录账号');
+    const response = await withAuthRetry(api, (token) => api.updateSkinModel(token, model));
+    runtime.account = { ...runtime.account, user: response.user };
+    saveAccount(runtime.account);
+    return buildState();
+  });
+
+  ipcMain.handle('texture:delete', async (_event, kind: 'skin' | 'cape') => {
+    const api = currentApi();
+    if (!api) throw new Error('请先填写服务器地址');
+    if (!runtime.account) throw new Error('请先登录账号');
+    const response = await withAuthRetry(api, (token) => api.deleteTexture(token, kind));
+    runtime.account = { ...runtime.account, user: response.user };
+    saveAccount(runtime.account);
+    logEvent('auth', `清除${kind === 'skin' ? '皮肤' : '披风'}成功`, { userId: response.user.id });
+    return buildState();
+  });
 
   ipcMain.handle('dialog:directory', async () => {
     const result = await dialog.showOpenDialog({

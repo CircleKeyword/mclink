@@ -3,6 +3,7 @@ import {
   CopyOutlined,
   DeleteOutlined,
   IdcardOutlined,
+  InfoCircleOutlined,
   KeyOutlined,
   LogoutOutlined,
   SafetyOutlined,
@@ -285,29 +286,43 @@ export default function ProfilePage() {
           </Space>
         }
       >
-        <Row gutter={[24, 16]}>
-          <Col xs={24} md={12}>
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <Text strong>角色皮肤</Text>
+        <Row gutter={[20, 16]}>
+          <Col xs={24} md={13}>
+            <Space direction="vertical" size={10} style={{ width: '100%' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text strong>角色皮肤</Text>
+                <Tag style={{ marginInlineEnd: 0 }}>{skinModel === 'slim' ? '纤细 3px' : '经典 4px'}</Tag>
+              </div>
               <div
                 style={{
-                  minHeight: 112,
+                  height: 176,
                   display: 'flex',
+                  flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: '#f5f7fa',
+                  gap: 6,
+                  backgroundColor: '#ffffff',
+                  backgroundImage:
+                    'linear-gradient(45deg, #f5f7fa 25%, transparent 25%), linear-gradient(-45deg, #f5f7fa 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f5f7fa 75%), linear-gradient(-45deg, transparent 75%, #f5f7fa 75%)',
+                  backgroundSize: '16px 16px',
+                  backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
                   border: '1px dashed #d9d9d9',
-                  borderRadius: 8,
+                  borderRadius: 10,
                   padding: 12,
                 }}
               >
                 {user.skinUrl || user.capeUrl ? (
-                  <SkinBodyPreview
-                    skinUrl={user.skinUrl}
-                    capeUrl={user.capeUrl}
-                    model={skinModel}
-                    scale={4}
-                  />
+                  <>
+                    <SkinBodyPreview
+                      skinUrl={user.skinUrl}
+                      capeUrl={user.capeUrl}
+                      model={skinModel}
+                      scale={4}
+                    />
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      {user.skinUrl && user.capeUrl ? '正面 · 背面（含披风叠加）' : user.skinUrl ? '正面 · 背面' : '仅披风预览'}
+                    </Text>
+                  </>
                 ) : (
                   <Text type="secondary">未设置自定义皮肤</Text>
                 )}
@@ -329,7 +344,7 @@ export default function ProfilePage() {
                     return false;
                   }}
                 >
-                  <Button icon={<UploadOutlined />} loading={savingTexture}>
+                  <Button type="primary" icon={<UploadOutlined />} loading={savingTexture}>
                     上传皮肤 PNG
                   </Button>
                 </Upload>
@@ -350,31 +365,48 @@ export default function ProfilePage() {
             </Space>
           </Col>
 
-          <Col xs={24} md={12}>
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <Text strong>披风</Text>
+          <Col xs={24} md={11}>
+            <Space direction="vertical" size={10} style={{ width: '100%' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text strong>披风</Text>
+                <Tag color={user.capeUrl ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
+                  {user.capeUrl ? '已启用' : '未设置'}
+                </Tag>
+              </div>
               <div
                 style={{
-                  minHeight: 112,
+                  height: 176,
                   display: 'flex',
+                  flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: '#f5f7fa',
+                  gap: 6,
+                  backgroundColor: '#ffffff',
+                  backgroundImage:
+                    'linear-gradient(45deg, #f5f7fa 25%, transparent 25%), linear-gradient(-45deg, #f5f7fa 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f5f7fa 75%), linear-gradient(-45deg, transparent 75%, #f5f7fa 75%)',
+                  backgroundSize: '16px 16px',
+                  backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
                   border: '1px dashed #d9d9d9',
-                  borderRadius: 8,
+                  borderRadius: 10,
                   padding: 12,
                 }}
               >
                 {user.capeUrl ? (
-                  <img
-                    src={user.capeUrl}
-                    alt="披风材质"
-                    style={{ width: 128, height: 64, objectFit: 'contain', imageRendering: 'pixelated' }}
-                  />
+                  <>
+                    <img
+                      src={user.capeUrl}
+                      alt="披风材质"
+                      style={{ width: 128, height: 64, objectFit: 'contain', imageRendering: 'pixelated' }}
+                    />
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      披风贴图
+                    </Text>
+                  </>
                 ) : (
                   <Text type="secondary">未设置披风</Text>
                 )}
               </div>
+              <div style={{ height: 22 }} />
               <Space>
                 <Upload
                   accept=".png,image/png"
@@ -405,6 +437,12 @@ export default function ProfilePage() {
             </Space>
           </Col>
         </Row>
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #f0f0f0' }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            <InfoCircleOutlined style={{ marginRight: 6 }} />
+            上传后重进游戏即可生效（自动同步 Yggdrasil 签名）
+          </Text>
+        </div>
       </Card>
 
       <Card

@@ -1,16 +1,17 @@
 import { App as AntApp, Button, Dropdown, Space, Tag, Tooltip, Typography } from 'antd';
 import {
-  CustomerServiceOutlined,
   ExportOutlined,
   GlobalOutlined,
   LogoutOutlined,
   ReloadOutlined,
   SettingOutlined,
+  SkinOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useEffect, useRef, useState } from 'react';
 import type { AppState, LocalPackState } from '../shared/ipc';
 import { PackPanel } from './PackPanel';
+import { resolveTextureUrl, SkinHead, SkinModal } from './SkinModal';
 import mclinkLogo from './assets/logo-mclink.svg';
 
 const { Text } = Typography;
@@ -36,6 +37,8 @@ export function Shell(props: {
   // 登录状态一变就换 key，让 webview 整块重建：内嵌页面不会因为 cookie 变了自己刷新，
   // 不重建就会出现「刚登录完，论坛还当你是游客，点发帖被回一句请先登录」。
   const [authEpoch, setAuthEpoch] = useState(0);
+  const [skinOpen, setSkinOpen] = useState(false);
+  const headerSkinUrl = resolveTextureUrl(props.state.config?.server.publicUrl, props.state.account?.user.skinUrl);
 
   useEffect(() => {
     const off = window.mclink.onAuthChanged(() => setAuthEpoch((value) => value + 1));
@@ -82,6 +85,7 @@ export function Shell(props: {
           <Dropdown
             menu={{
               items: [
+                { key: 'skin', icon: <SkinOutlined />, label: '皮肤与披风' },
                 { key: 'profile', icon: <UserOutlined />, label: '个人中心' },
                 { key: 'settings', icon: <SettingOutlined />, label: '启动器设置' },
                 { key: 'site', icon: <GlobalOutlined />, label: '打开服务器网页' },
@@ -89,6 +93,7 @@ export function Shell(props: {
                 { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', danger: true },
               ],
               onClick: ({ key }) => {
+                if (key === 'skin') setSkinOpen(true);
                 if (key === 'settings') props.onSettings();
                 if (key === 'logout') logout();
                 if (key === 'site') openWeb();
@@ -102,7 +107,12 @@ export function Shell(props: {
           >
             <Button size="small" type="text">
               <Space size={6}>
-                <CustomerServiceOutlined />
+                <SkinHead
+                  skinUrl={headerSkinUrl}
+                  size={22}
+                  fallbackColor={props.state.account?.user.avatarColor ?? '#1677ff'}
+                  fallbackText={(props.state.account?.user.username ?? '?').slice(0, 1).toUpperCase()}
+                />
                 {props.state.account?.user.mcName ?? props.state.account?.user.username}
               </Space>
             </Button>
@@ -136,6 +146,13 @@ export function Shell(props: {
           onReload={props.onReload}
         />
       </div>
+
+      <SkinModal
+        open={skinOpen}
+        state={props.state}
+        onClose={() => setSkinOpen(false)}
+        onState={props.onState}
+      />
     </div>
   );
 }

@@ -60,6 +60,7 @@ const textureRoutes: FastifyPluginAsync = async (app) => {
     const target = path.join(texturesRoot(), `${match[1]}.png`);
     if (!fs.existsSync(target)) throw notFound('材质不存在');
     reply.header('content-type', 'image/png');
+    reply.header('access-control-allow-origin', '*');
     reply.header('x-content-type-options', 'nosniff');
     reply.header('cache-control', 'public, max-age=31536000, immutable');
     return reply.send(fs.createReadStream(target));

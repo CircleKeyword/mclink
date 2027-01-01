@@ -29,13 +29,17 @@ const flagsSchema = z.object({
 const forumRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/forum/categories', async () => ({ items: listCategories() }));
 
-  app.post('/api/forum/categories', async (request) => {
-    const user = requireStaff(request);
-    const input = parse(categoryInputSchema, request.body);
-    const category = createCategory(input);
-    audit(user.id, 'forum.category.create', `category:${category.id}`, { slug: category.slug });
-    return { category };
-  });
+  app.post(
+    '/api/forum/categories',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request) => {
+      const user = requireStaff(request);
+      const input = parse(categoryInputSchema, request.body);
+      const category = createCategory(input);
+      audit(user.id, 'forum.category.create', `category:${category.id}`, { slug: category.slug, staffOnly: input.staffOnly });
+      return { category };
+    },
+  );
 
   app.patch('/api/forum/categories/:id', async (request) => {
     const user = requireStaff(request);
@@ -68,18 +72,23 @@ const forumRoutes: FastifyPluginAsync = async (app) => {
     });
   });
 
-  app.post('/api/forum/threads', async (request) => {
-    const user = requireAuth(request);
-    const input = parse(threadInputSchema, request.body);
-    const threadId = createThread({
-      userId: user.id,
-      categoryId: input.categoryId,
-      title: input.title,
-      content: input.content,
-    });
-    audit(user.id, 'forum.thread.create', `thread:${threadId}`);
-    return getThread(threadId, { countView: false });
-  });
+  app.post(
+    '/api/forum/threads',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request) => {
+      const user = requireAuth(request);
+      const input = parse(threadInputSchema, request.body);
+      const threadId = createThread({
+        userId: user.id,
+        userRole: user.role,
+        categoryId: input.categoryId,
+        title: input.title,
+        content: input.content,
+      });
+      audit(user.id, 'forum.thread.create', `thread:${threadId}`);
+      return getThread(threadId, { countView: false });
+    },
+  );
 
   app.get('/api/forum/threads/:id', async (request) => {
     const { id } = request.params as { id: string };
@@ -87,35 +96,50 @@ const forumRoutes: FastifyPluginAsync = async (app) => {
     return getThread(toInt(id, 0), { page: Math.max(1, toInt(query.page, 1)), countView: true });
   });
 
-  app.post('/api/forum/threads/:id/posts', async (request) => {
-    const user = requireAuth(request);
-    const { id } = request.params as { id: string };
-    const input = parse(postInputSchema, request.body);
-    const post = createReply({ threadId: toInt(id, 0), userId: user.id, content: input.content });
-    audit(user.id, 'forum.post.create', `post:${post.id}`);
-    return { post };
-  });
+  app.post(
+    '/api/forum/threads/:id/posts',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request) => {
+      const user = requireAuth(request);
+      const { id } = request.params as { id: string };
+      const input = parse(postInputSchema, request.body);
+      const post = createReply({
+        threadId: toInt(id, 0),
+        userId: user.id,
+        userRole: user.role,
+        content: input.content,
+      });
+      audit(user.id, 'forum.post.create', `post:${post.id}`);
+      return { post };
+    },
+  );
 
   app.patch('/api/forum/posts/:id', async (request) => {
     const user = requireAuth(request);
     const { id } = request.params as { id: string };
+    const postId = toInt(id, 0);
     const input = parse(postInputSchema, request.body);
-    updatePost(toInt(id, 0), { id: user.id, role: user.role }, input.content);
+    updatePost(postId, { id: user.id, role: user.role }, input.content);
+    audit(user.id, 'forum.post.update', `post:${postId}`);
     return { ok: true };
   });
 
   app.delete('/api/forum/posts/:id', async (request) => {
     const user = requireAuth(request);
     const { id } = request.params as { id: string };
-    deletePost(toInt(id, 0), { id: user.id, role: user.role });
+    const postId = toInt(id, 0);
+    deletePost(postId, { id: user.id, role: user.role });
+    audit(user.id, 'forum.post.delete', `post:${postId}`);
     return { ok: true };
   });
 
   app.patch('/api/forum/threads/:id', async (request) => {
     const user = requireStaff(request);
     const { id } = request.params as { id: string };
+    const threadId = toInt(id, 0);
     const flags = parse(flagsSchema, request.body);
-    setThreadFlags(toInt(id, 0), flags);
+    setThreadFlags(threadId, flags);
+    audit(user.id, 'forum.thread.flags', `thread:${threadId}`, flags);
     return { ok: true };
   });
 

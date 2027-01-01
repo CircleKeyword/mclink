@@ -9,6 +9,7 @@ import type {
 } from '@mclink/shared';
 import { all, get, run, tx } from '../db.js';
 import { forbidden, notFound } from '../lib/errors.js';
+import { textureUrlPath } from './textures.js';
 
 export interface CategoryRow {
   id: number;
@@ -16,6 +17,7 @@ export interface CategoryRow {
   name: string;
   description: string;
   sort: number;
+  staff_only: number;
   created_at: string;
 }
 
@@ -38,6 +40,7 @@ interface ThreadRow {
   author_mc_name: string;
   author_role: Role;
   author_color: string;
+  author_skin_hash: string | null;
   excerpt: string | null;
 }
 
@@ -54,6 +57,7 @@ interface PostRow {
   author_mc_name: string;
   author_role: Role;
   author_color: string;
+  author_skin_hash: string | null;
 }
 
 const THREAD_PAGE_SIZE = 20;
@@ -69,13 +73,21 @@ function excerptOf(content: string | null): string {
     .slice(0, 140);
 }
 
-function toAuthor(row: { author_username: string; author_mc_name: string; author_role: Role; author_color: string; user_id: number }): ForumAuthor {
+function toAuthor(row: {
+  author_username: string;
+  author_mc_name: string;
+  author_role: Role;
+  author_color: string;
+  author_skin_hash: string | null;
+  user_id: number;
+}): ForumAuthor {
   return {
     id: row.user_id,
     username: row.author_username,
     mcName: row.author_mc_name,
     role: row.author_role,
     avatarColor: row.author_color,
+    skinUrl: row.author_skin_hash ? textureUrlPath(row.author_skin_hash) : null,
   };
 }
 
@@ -86,10 +98,11 @@ export function listCategories(): ForumCategory[] {
     name: string;
     description: string;
     sort: number;
+    staff_only: number;
     thread_count: number;
     post_count: number;
   }>(
-    `SELECT c.id, c.slug, c.name, c.description, c.sort,
+    `SELECT c.id, c.slug, c.name, c.description, c.sort, c.staff_only,
        (SELECT COUNT(*) FROM threads t WHERE t.category_id = c.id AND t.deleted = 0) AS thread_count,
        (SELECT COUNT(*) FROM threads t JOIN posts p ON p.thread_id = t.id
          WHERE t.category_id = c.id AND t.deleted = 0 AND p.deleted = 0) AS post_count
@@ -101,6 +114,7 @@ export function listCategories(): ForumCategory[] {
     name: row.name,
     description: row.description,
     sort: row.sort,
+    staffOnly: row.staff_only === 1,
     threadCount: row.thread_count,
     postCount: row.post_count,
   }));
@@ -115,14 +129,21 @@ export function getCategory(idOrSlug: number | string): CategoryRow {
   return row;
 }
 
-export function createCategory(input: { slug: string; name: string; description?: string; sort?: number }): CategoryRow {
+export function createCategory(input: {
+  slug: string;
+  name: string;
+  description?: string;
+  sort?: number;
+  staffOnly?: boolean;
+}): CategoryRow {
   const now = new Date().toISOString();
   const result = run(
-    'INSERT INTO categories (slug, name, description, sort, created_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO categories (slug, name, description, sort, staff_only, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     input.slug,
     input.name,
     input.description ?? '',
     input.sort ?? 0,
+    input.staffOnly ? 1 : 0,
     now,
   );
   return getCategory(result.lastInsertRowid);
@@ -130,14 +151,15 @@ export function createCategory(input: { slug: string; name: string; description?
 
 export function updateCategory(
   id: number,
-  patch: { name?: string; description?: string; sort?: number },
+  patch: { name?: string; description?: string; sort?: number; staffOnly?: boolean },
 ): CategoryRow {
   const category = getCategory(id);
   run(
-    'UPDATE categories SET name = ?, description = ?, sort = ? WHERE id = ?',
+    'UPDATE categories SET name = ?, description = ?, sort = ?, staff_only = ? WHERE id = ?',
     patch.name ?? category.name,
     patch.description ?? category.description,
     patch.sort ?? category.sort,
+    patch.staffOnly !== undefined ? (patch.staffOnly ? 1 : 0) : category.staff_only,
     id,
   );
   return getCategory(id);
@@ -186,8 +208,8 @@ export function listThreads(options: {
   const rows = all<ThreadRow>(
     `SELECT t.*, c.slug AS category_slug, c.name AS category_name,
             u.username AS author_username, u.mc_name AS author_mc_name,
-            u.role AS author_role, u.avatar_color AS author_color,
-            (SELECT p.content FROM posts p WHERE p.thread_id = t.id AND p.deleted = 0 ORDER BY p.id ASC LIMIT 1) AS excerpt
+            u.role AS author_role, u.avatar_color AS author_color, u.skin_hash AS author_skin_hash,
+            (SELECT p.content FROM posts p WHERE p.thread_id = t.id AND p.deleted = 0 ORDER BY p.floor ASC, p.id ASC LIMIT 1) AS excerpt
      FROM threads t
      JOIN categories c ON c.id = t.category_id
      JOIN users u ON u.id = t.user_id
@@ -227,8 +249,8 @@ export function getThread(threadId: number, options: { page?: number; countView?
   const row = get<ThreadRow>(
     `SELECT t.*, c.slug AS category_slug, c.name AS category_name,
             u.username AS author_username, u.mc_name AS author_mc_name,
-            u.role AS author_role, u.avatar_color AS author_color,
-            (SELECT p.content FROM posts p WHERE p.thread_id = t.id AND p.deleted = 0 ORDER BY p.id ASC LIMIT 1) AS excerpt
+            u.role AS author_role, u.avatar_color AS author_color, u.skin_hash AS author_skin_hash,
+            (SELECT p.content FROM posts p WHERE p.thread_id = t.id AND p.deleted = 0 ORDER BY p.floor ASC, p.id ASC LIMIT 1) AS excerpt
      FROM threads t
      JOIN categories c ON c.id = t.category_id
      JOIN users u ON u.id = t.user_id
@@ -244,10 +266,10 @@ export function getThread(threadId: number, options: { page?: number; countView?
   const totalPosts = get<{ c: number }>('SELECT COUNT(*) AS c FROM posts WHERE thread_id = ? AND deleted = 0', threadId)?.c ?? 0;
   const posts = all<PostRow>(
     `SELECT p.*, u.username AS author_username, u.mc_name AS author_mc_name,
-            u.role AS author_role, u.avatar_color AS author_color
+            u.role AS author_role, u.avatar_color AS author_color, u.skin_hash AS author_skin_hash
      FROM posts p JOIN users u ON u.id = p.user_id
      WHERE p.thread_id = ? AND p.deleted = 0
-     ORDER BY p.id ASC LIMIT ? OFFSET ?`,
+     ORDER BY p.floor ASC, p.id ASC LIMIT ? OFFSET ?`,
     threadId,
     POST_PAGE_SIZE,
     (page - 1) * POST_PAGE_SIZE,
@@ -281,13 +303,27 @@ export function getThread(threadId: number, options: { page?: number; countView?
       deleted: post.deleted === 1,
       floor: post.floor,
     })),
+    totalPosts,
     pageCount: Math.max(1, Math.ceil(totalPosts / POST_PAGE_SIZE)),
     page,
   };
 }
 
-export function createThread(input: { userId: number; categoryId: number; title: string; content: string }): number {
+function isStaffRole(role: Role): boolean {
+  return role === 'admin' || role === 'moderator';
+}
+
+export function createThread(input: {
+  userId: number;
+  userRole: Role;
+  categoryId: number;
+  title: string;
+  content: string;
+}): number {
   const category = getCategory(input.categoryId);
+  if (category.staff_only === 1 && !isStaffRole(input.userRole)) {
+    throw forbidden('该版块仅管理员和版主可发布主题');
+  }
   const now = new Date().toISOString();
   return tx(() => {
     const result = run(
@@ -312,13 +348,13 @@ export function createThread(input: { userId: number; categoryId: number; title:
   });
 }
 
-export function createReply(input: { threadId: number; userId: number; content: string }): ForumPost {
+export function createReply(input: { threadId: number; userId: number; userRole: Role; content: string }): ForumPost {
   const thread = get<{ id: number; locked: number; deleted: number; reply_count: number }>(
     'SELECT id, locked, deleted, reply_count FROM threads WHERE id = ?',
     input.threadId,
   );
   if (!thread || thread.deleted === 1) throw notFound('帖子不存在');
-  if (thread.locked === 1) throw forbidden('该帖子已锁定，无法回复');
+  if (thread.locked === 1 && !isStaffRole(input.userRole)) throw forbidden('该帖子已锁定，无法回复');
 
   const now = new Date().toISOString();
   const postId = tx(() => {
@@ -344,7 +380,7 @@ export function createReply(input: { threadId: number; userId: number; content: 
 
   const row = get<PostRow>(
     `SELECT p.*, u.username AS author_username, u.mc_name AS author_mc_name,
-            u.role AS author_role, u.avatar_color AS author_color
+            u.role AS author_role, u.avatar_color AS author_color, u.skin_hash AS author_skin_hash
      FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?`,
     postId,
   );
@@ -364,7 +400,7 @@ export function createReply(input: { threadId: number; userId: number; content: 
 export function getPost(postId: number): PostRow {
   const row = get<PostRow>(
     `SELECT p.*, u.username AS author_username, u.mc_name AS author_mc_name,
-            u.role AS author_role, u.avatar_color AS author_color
+            u.role AS author_role, u.avatar_color AS author_color, u.skin_hash AS author_skin_hash
      FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?`,
     postId,
   );
@@ -377,28 +413,39 @@ export function updatePost(postId: number, actor: { id: number; role: Role }, co
   if (post.deleted === 1) throw forbidden('已删除的楼层无法编辑');
   const thread = get<{ locked: number; deleted: number }>('SELECT locked, deleted FROM threads WHERE id = ?', post.thread_id);
   if (!thread || thread.deleted === 1) throw notFound('帖子不存在');
-  const isAdmin = actor.role === 'admin' || actor.role === 'moderator';
-  if (thread.locked === 1 && !isAdmin) throw forbidden('该帖子已锁定，无法编辑');
-  if (post.user_id !== actor.id && !isAdmin) throw forbidden('只能编辑自己的楼层');
+  const staff = isStaffRole(actor.role);
+  if (thread.locked === 1 && !staff) throw forbidden('该帖子已锁定，无法编辑');
+  if (post.user_id !== actor.id && !staff) throw forbidden('只能编辑自己的楼层');
   run('UPDATE posts SET content = ?, updated_at = ? WHERE id = ?', content.trim(), new Date().toISOString(), postId);
 }
 
 export function deletePost(postId: number, actor: { id: number; role: Role }): void {
   const post = getPost(postId);
-  const isAdmin = actor.role === 'admin' || actor.role === 'moderator';
-  if (post.user_id !== actor.id && !isAdmin) throw forbidden('只能删除自己的楼层');
-  run('UPDATE posts SET deleted = 1, content = ? WHERE id = ?', '（该楼层已删除）', postId);
+  if (post.deleted === 1) throw forbidden('该楼层已被删除');
+  const thread = get<{ id: number; locked: number; deleted: number }>(
+    'SELECT id, locked, deleted FROM threads WHERE id = ?',
+    post.thread_id,
+  );
+  if (!thread || thread.deleted === 1) throw notFound('帖子不存在');
+  const staff = isStaffRole(actor.role);
+  if (thread.locked === 1 && !staff) throw forbidden('该帖子已锁定，无法删除楼层');
+  if (post.user_id !== actor.id && !staff) throw forbidden('只能删除自己的楼层');
+  if (post.floor === 1) throw forbidden('不能删除主楼，请直接删除帖子');
+  tx(() => {
+    run('UPDATE posts SET deleted = 1, content = ? WHERE id = ?', '（该楼层已删除）', postId);
+    run('UPDATE threads SET reply_count = MAX(0, reply_count - 1) WHERE id = ?', thread.id);
+  });
 }
 
 export function setThreadFlags(threadId: number, flags: { pinned?: boolean; locked?: boolean }): void {
-  const thread = get<{ id: number }>('SELECT id FROM threads WHERE id = ?', threadId);
+  const thread = get<{ id: number }>('SELECT id FROM threads WHERE id = ? AND deleted = 0', threadId);
   if (!thread) throw notFound('帖子不存在');
   if (flags.pinned !== undefined) run('UPDATE threads SET pinned = ? WHERE id = ?', flags.pinned ? 1 : 0, threadId);
   if (flags.locked !== undefined) run('UPDATE threads SET locked = ? WHERE id = ?', flags.locked ? 1 : 0, threadId);
 }
 
 export function deleteThread(threadId: number): void {
-  const thread = get<{ id: number }>('SELECT id FROM threads WHERE id = ?', threadId);
+  const thread = get<{ id: number }>('SELECT id FROM threads WHERE id = ? AND deleted = 0', threadId);
   if (!thread) throw notFound('帖子不存在');
   run('UPDATE threads SET deleted = 1 WHERE id = ?', threadId);
 }

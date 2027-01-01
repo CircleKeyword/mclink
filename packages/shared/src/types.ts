@@ -123,6 +123,7 @@ export interface ForumCategory {
   name: string;
   description: string;
   sort: number;
+  staffOnly: boolean;
   threadCount: number;
   postCount: number;
 }
@@ -133,6 +134,7 @@ export interface ForumAuthor {
   mcName: string;
   role: Role;
   avatarColor: string;
+  skinUrl?: string | null;
 }
 
 export interface ThreadListItem {
@@ -165,6 +167,7 @@ export interface ForumPost {
 export interface ThreadDetail {
   thread: ThreadListItem;
   posts: ForumPost[];
+  totalPosts: number;
   pageCount: number;
   page: number;
 }

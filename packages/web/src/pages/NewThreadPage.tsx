@@ -1,4 +1,4 @@
-import { App as AntApp, Button, Card, Form, Input, Select, Space, Typography } from 'antd';
+import { Alert, App as AntApp, Button, Card, Form, Input, Select, Space, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
@@ -65,6 +65,15 @@ export default function NewThreadPage() {
         </Title>
         <Text type="secondary">正文支持 Markdown。发帖前请先看版块规则，避免重复提问。</Text>
       </Space>
+      {categories.error ? (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="加载版块列表失败"
+          description={(categories.error as Error).message}
+        />
+      ) : null}
       <Form form={form} layout="vertical" onFinish={onFinish} requiredMark={false}>
         <Form.Item name="categoryId" label="版块" rules={[{ required: true, message: '请选择版块' }]}>
           <Select

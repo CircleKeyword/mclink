@@ -191,7 +191,7 @@ export function listThreads(options: {
     params.push(options.authorId);
   }
   if (options.q) {
-    const like = `%${options.q.replace(/[%_]/g, (m) => `\\${m}`)}%`;
+    const like = `%${options.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
     conditions.push(
       `(t.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM posts p WHERE p.thread_id = t.id AND p.deleted = 0 AND p.content LIKE ? ESCAPE '\\'))`,
     );
@@ -259,7 +259,8 @@ export function getThread(threadId: number, options: { page?: number; countView?
   );
   if (!row) throw notFound('帖子不存在');
 
-  if (options.countView !== false) {
+  const shouldCountView = options.countView !== false && page === 1;
+  if (shouldCountView) {
     run('UPDATE threads SET view_count = view_count + 1 WHERE id = ?', threadId);
   }
 
@@ -285,7 +286,7 @@ export function getThread(threadId: number, options: { page?: number; countView?
     pinned: row.pinned === 1,
     locked: row.locked === 1,
     replyCount: row.reply_count,
-    viewCount: row.view_count + (options.countView === false ? 0 : 1),
+    viewCount: row.view_count + (shouldCountView ? 1 : 0),
     createdAt: row.created_at,
     lastPostAt: row.last_post_at,
     excerpt: excerptOf(row.excerpt),
@@ -433,7 +434,20 @@ export function deletePost(postId: number, actor: { id: number; role: Role }): v
   if (post.floor === 1) throw forbidden('不能删除主楼，请直接删除帖子');
   tx(() => {
     run('UPDATE posts SET deleted = 1, content = ? WHERE id = ?', '（该楼层已删除）', postId);
-    run('UPDATE threads SET reply_count = MAX(0, reply_count - 1) WHERE id = ?', thread.id);
+    const latest = get<{ user_id: number; created_at: string }>(
+      'SELECT user_id, created_at FROM posts WHERE thread_id = ? AND deleted = 0 ORDER BY floor DESC, id DESC LIMIT 1',
+      thread.id,
+    );
+    if (latest) {
+      run(
+        'UPDATE threads SET reply_count = MAX(0, reply_count - 1), last_post_at = ?, last_post_user_id = ? WHERE id = ?',
+        latest.created_at,
+        latest.user_id,
+        thread.id,
+      );
+    } else {
+      run('UPDATE threads SET reply_count = MAX(0, reply_count - 1) WHERE id = ?', thread.id);
+    }
   });
 }
 

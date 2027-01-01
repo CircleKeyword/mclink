@@ -23,9 +23,17 @@ export default function ForumListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, config, isStaff } = useSession();
-  const page = Number(searchParams.get('page') ?? '1') || 1;
+  const rawPage = Number(searchParams.get('page') ?? '1');
+  const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
   const q = searchParams.get('q') ?? '';
   const [keyword, setKeyword] = useState(q);
+  const embedded = (() => {
+    try {
+      return new URLSearchParams(window.location.search).get('embed') === '1' || window.sessionStorage.getItem('mclink:embed') === '1';
+    } catch {
+      return false;
+    }
+  })();
 
   useEffect(() => {
     setKeyword(q);
@@ -118,7 +126,11 @@ export default function ForumListPage() {
                 prefix={<SearchOutlined />}
                 placeholder="搜索标题或内容"
                 value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setKeyword(next);
+                  if (next === '' && q) go({ q: '', page: 1 });
+                }}
                 onPressEnter={() => go({ q: keyword, page: 1 })}
                 style={{ width: 200 }}
               />
@@ -138,6 +150,12 @@ export default function ForumListPage() {
                     </Button>
                   </Tooltip>
                 )
+              ) : embedded ? (
+                <Tooltip title="请在启动器右上角登录账号后再发帖">
+                  <Button icon={<PlusOutlined />} disabled>
+                    登录后发帖
+                  </Button>
+                </Tooltip>
               ) : (
                 <Button icon={<PlusOutlined />} onClick={() => navigate('/login')}>
                   登录后发帖

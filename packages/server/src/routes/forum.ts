@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { categoryInputSchema, postInputSchema, threadInputSchema } from '@mclink/shared';
 import { parse, toInt } from '../lib/validate.js';
+import { badRequest } from '../lib/errors.js';
 import { requireAdmin, requireAuth, requireStaff } from '../lib/auth.js';
 import {
   createCategory,
@@ -44,7 +45,7 @@ const forumRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/api/forum/categories/:id', async (request) => {
     const user = requireStaff(request);
     const { id } = request.params as { id: string };
-    const input = parse(categoryInputSchema.partial(), request.body);
+    const input = parse(categoryInputSchema.omit({ slug: true }).partial(), request.body);
     const category = updateCategory(toInt(id, 0), input);
     audit(user.id, 'forum.category.update', `category:${category.id}`);
     return { category };
@@ -63,12 +64,18 @@ const forumRoutes: FastifyPluginAsync = async (app) => {
     const query = (request.query ?? {}) as Record<string, string | undefined>;
     const page = toInt(query.page, 1);
     const pageSize = Math.min(50, Math.max(1, toInt(query.pageSize, 20)));
+    let authorId: number | undefined;
+    if (query.authorId !== undefined && query.authorId !== '') {
+      const parsed = toInt(query.authorId, 0);
+      if (parsed <= 0) throw badRequest('authorId 参数无效');
+      authorId = parsed;
+    }
     return listThreads({
       categorySlug: query.category,
       q: query.q,
       page: Math.max(1, page),
       pageSize,
-      authorId: query.authorId ? toInt(query.authorId, 0) : undefined,
+      authorId,
     });
   });
 

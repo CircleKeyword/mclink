@@ -22,12 +22,12 @@ export async function readZipUpload(request: FastifyRequest): Promise<UploadedZi
   for await (const part of request.parts()) {
     if (part.type === 'file') {
       if (part.fieldname !== 'file') {
-        await part.toBuffer();
+        part.file.resume();
         continue;
       }
       filename = part.filename ?? 'pack.zip';
       if (!/\.zip$/i.test(filename)) {
-        await part.toBuffer();
+        part.file.resume();
         throw badRequest('整合包必须是 .zip 文件');
       }
       const target = path.join(tmpRoot(), `upload-${randomToken(8)}.zip`);

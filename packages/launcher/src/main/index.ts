@@ -144,6 +144,21 @@ function createWindow(): void {
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
       return { action: 'deny' };
     });
+    contents.on('will-navigate', (event, url) => {
+      const configured = getRuntimeSettings().serverUrl;
+      if (!configured || !/^https?:\/\//i.test(url)) {
+        event.preventDefault();
+        return;
+      }
+      try {
+        if (new URL(url).origin !== new URL(configured).origin) {
+          event.preventDefault();
+          void shell.openExternal(url);
+        }
+      } catch {
+        event.preventDefault();
+      }
+    });
   });
 
   if (isDev) {

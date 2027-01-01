@@ -121,11 +121,17 @@ export function registerIpc(): void {
 
   ipcMain.handle('server:set', async (_event, url: string) => {
     const api = new ServerApi(url);
-    logEvent('server', '切换服务器地址', { url: api.baseUrl });
+    const changed = api.baseUrl !== runtime.settings.serverUrl;
+    logEvent('server', '切换服务器地址', { url: api.baseUrl, changed });
     runtime.settings = { ...runtime.settings, serverUrl: api.baseUrl };
     saveSettings(runtime.settings);
     runtime.serverError = null;
     runtime.config = null;
+    if (changed && runtime.account) {
+      runtime.account = null;
+      saveAccount(null);
+      runtime.window?.webContents.send('auth:changed');
+    }
     await session.fromPartition(FORUM_PARTITION).clearStorageData({ storages: ['cookies'] }).catch(() => undefined);
     return buildState();
   });
@@ -253,7 +259,12 @@ export function registerIpc(): void {
   });
 
   ipcMain.handle('auth:logout', async () => {
+    const token = runtime.account?.token;
+    const api = currentApi();
     logEvent('auth', '退出登录', { userId: runtime.account?.user.id });
+    if (token && api) {
+      await api.logout(token).catch(() => undefined);
+    }
     runtime.account = null;
     saveAccount(null);
     await applyForumCookie();

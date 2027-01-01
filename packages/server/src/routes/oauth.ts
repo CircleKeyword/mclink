@@ -109,7 +109,10 @@ const oauthRoutes: FastifyPluginAsync = async (app) => {
     return reply.code(302).header('location', target.toString()).send();
   });
 
-  app.post('/api/oauth/token', async (request, reply): Promise<OAuthTokenResponse> => {
+  app.post(
+    '/api/oauth/token',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request, reply): Promise<OAuthTokenResponse> => {
     const body = (request.body ?? {}) as TokenBody;
     const grantType = body.grant_type ?? 'authorization_code';
     const clientId = body.client_id || DEFAULT_LAUNCHER_ID;

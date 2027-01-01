@@ -24,7 +24,12 @@ export class ServerApi {
     return trimmed;
   }
 
-  private async request<T>(pathname: string, init: RequestInit = {}, token?: string | null): Promise<T> {
+  private async request<T>(
+    pathname: string,
+    init: RequestInit = {},
+    token?: string | null,
+    options: { retry?: boolean } = {},
+  ): Promise<T> {
     const headers = new Headers(init.headers);
     if (!headers.has('accept')) headers.set('accept', 'application/json');
     if (init.body && !(init.body instanceof FormData) && !headers.has('content-type')) {
@@ -32,8 +37,9 @@ export class ServerApi {
     }
     if (token) headers.set('authorization', `Bearer ${token}`);
 
+    const maxAttempts = options.retry === false ? 1 : 3;
     let lastError: unknown = null;
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
         // 跨境链路上 20 秒总超时太紧，抖动时会把正常请求判死；放宽到 60 秒并对网络层错误重试
         const response = await fetch(`${this.baseUrl}${pathname}`, {
@@ -56,7 +62,7 @@ export class ServerApi {
         const transportIssue =
           error instanceof TypeError ||
           /timeout|aborted|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|socket/i.test(`${message} ${name}`);
-        if (!transportIssue || attempt >= 3) {
+        if (!transportIssue || attempt >= maxAttempts) {
           if (name === 'TimeoutError' || /operation was aborted due to timeout/i.test(message)) {
             throw new Error(`${this.baseUrl} 在 60 秒内没有响应，请检查网络或代理设置`);
           }
@@ -85,11 +91,16 @@ export class ServerApi {
       redirect_uri: input.redirectUri,
       code_verifier: input.codeVerifier,
     });
-    return this.request<OAuthTokenResponse>('/api/oauth/token', {
-      method: 'POST',
-      body: params.toString(),
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    });
+    return this.request<OAuthTokenResponse>(
+      '/api/oauth/token',
+      {
+        method: 'POST',
+        body: params.toString(),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      },
+      null,
+      { retry: false },
+    );
   }
 
   refreshToken(refreshToken: string): Promise<OAuthTokenResponse> {
@@ -98,11 +109,20 @@ export class ServerApi {
       client_id: 'mclink-launcher',
       refresh_token: refreshToken,
     });
-    return this.request<OAuthTokenResponse>('/api/oauth/token', {
-      method: 'POST',
-      body: params.toString(),
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    });
+    return this.request<OAuthTokenResponse>(
+      '/api/oauth/token',
+      {
+        method: 'POST',
+        body: params.toString(),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      },
+      null,
+      { retry: false },
+    );
+  }
+
+  logout(token: string): Promise<{ ok: boolean }> {
+    return this.request<{ ok: boolean }>('/api/auth/logout', { method: 'POST', body: '{}' }, token, { retry: false });
   }
 
   getPackManifest(slug: string, version?: string): Promise<PackManifest> {

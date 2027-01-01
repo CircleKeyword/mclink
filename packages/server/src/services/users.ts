@@ -234,8 +234,8 @@ export function resolveSession(token: string): { user: UserRow; sessionKind: str
   }
   const user = findUserById(row.user_id);
   if (!user || user.status === 'banned') return null;
-  // 活跃会话自动滑动续期：剩余不足 15 天时顺延到 30 天，避免活跃玩家定期被迫重登
-  if (expiresAtMs - now < SLIDING_EXTEND_THRESHOLD_MS) {
+  // 活跃会话自动滑动续期：仅针对非 OAuth 会话（OAuth 24h access_token 走 refresh_token 轮换）
+  if (row.kind !== 'oauth' && expiresAtMs - now < SLIDING_EXTEND_THRESHOLD_MS) {
     run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', new Date(now + SLIDING_TTL_MS).toISOString(), hash);
   }
   return { user, sessionKind: row.kind };

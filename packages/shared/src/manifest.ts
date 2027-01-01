@@ -72,6 +72,7 @@ export const registerInputSchema = z.object({
 
 export const sendCodeInputSchema = z.object({
   email: z.string().trim().email('邮箱格式不正确').max(200),
+  purpose: z.enum(['register', 'change_email']).default('register'),
 });
 
 /** 邮件服务（SMTP）配置：管理员在站点设置里填写 */

@@ -173,11 +173,11 @@ export const api = {
     request<AuthResponse>('/api/auth/login', { body: { account, password } }),
   register: (input: { username: string; password: string; email: string; emailCode: string; mcName?: string }) =>
     request<AuthResponse>('/api/auth/register', { body: input }),
-  sendCode: (email: string) =>
-    request<{ ok: boolean }>('/api/auth/send-code', { body: { email } }),
+  sendCode: (email: string, purpose: 'register' | 'change_email' = 'register') =>
+    request<{ ok: boolean }>('/api/auth/send-code', { body: { email, purpose } }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   me: () => request<{ user: PublicUser | null }>('/api/auth/me'),
-  updateProfile: (input: { email?: string | null; mcName?: string }) =>
+  updateProfile: (input: { email?: string | null; emailCode?: string; mcName?: string }) =>
     request<{ user: PublicUser }>('/api/auth/profile', { method: 'PATCH', body: input }),
   changePassword: (currentPassword: string, newPassword: string) =>
     request<{ ok: boolean }>('/api/auth/password', { body: { currentPassword, newPassword } }),

@@ -33,6 +33,7 @@ const passwordSchema = z.object({
 
 const profileSchema = z.object({
   email: z.string().trim().email().optional().or(z.literal('')),
+  emailCode: z.string().trim().regex(/^\d{6}$/, '验证码为 6 位数字').optional(),
   mcName: z
     .string()
     .trim()
@@ -47,29 +48,35 @@ const authRoutes: FastifyPluginAsync = async (app) => {
     async (request): Promise<{ ok: boolean }> => {
       const config = getConfig();
       if (!config.initialized) throw notInitialized();
-      if (!config.features.registration) throw forbidden('站点当前未开放注册');
       if (!emailConfigured(config.mail)) throw badRequest('站点尚未配置邮件服务，请联系管理员');
 
       const input = parse(sendCodeInputSchema, request.body);
-      const email = input.email.trim().toLowerCase();
-      if (findUserByAccount(email)) throw conflict('该邮箱已被注册');
+      const purpose = input.purpose ?? 'register';
+      if (purpose === 'register') {
+        if (!config.features.registration) throw forbidden('站点当前未开放注册');
+      } else {
+        requireAuth(request);
+      }
 
-      assertNotThrottled(email, 'register');
+      const email = input.email.trim().toLowerCase();
+      if (findUserByAccount(email)) throw conflict('该邮箱已被使用');
+
+      assertNotThrottled(email, purpose);
       const code = generateCode();
       const siteName = config.site.name;
+      const actionLabel = purpose === 'change_email' ? '更换邮箱' : '注册';
       try {
         await sendEmail(config.mail, {
           to: email,
           subject: `【${siteName}】邮箱验证码`,
-          text: `你的注册验证码是 ${code}，10 分钟内有效。若非本人操作，请忽略本邮件。`,
-          html: `<p>你的注册验证码是 <strong style="font-size:20px">${code}</strong>，10 分钟内有效。</p><p>若非本人操作，请忽略本邮件。</p>`,
+          text: `你的${actionLabel}验证码是 ${code}，10 分钟内有效。若非本人操作，请忽略本邮件。`,
+          html: `<p>你的${actionLabel}验证码是 <strong style="font-size:20px">${code}</strong>，10 分钟内有效。</p><p>若非本人操作，请忽略本邮件。</p>`,
         });
       } catch (error) {
         logger.error('发送验证码失败', error);
-        const reason = error instanceof Error ? error.message : String(error);
-        throw badGateway(`验证码发送失败：${reason}`);
+        throw badGateway('验证码发送失败，请稍后重试或联系管理员');
       }
-      storeCode(email, code, 'register');
+      storeCode(email, code, purpose);
       return { ok: true };
     },
   );
@@ -149,6 +156,15 @@ const authRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/api/auth/profile', async (request) => {
     const user = requireAuth(request);
     const input = parse(profileSchema, request.body);
+    if (input.email !== undefined && input.email !== '') {
+      const nextEmail = input.email.trim().toLowerCase();
+      const currentEmail = user.email?.trim().toLowerCase() ?? null;
+      if (nextEmail !== currentEmail) {
+        if (!input.emailCode || !verifyCode(nextEmail, input.emailCode, 'change_email')) {
+          throw badRequest('修改邮箱需要先完成验证码校验');
+        }
+      }
+    }
     const updated = updateUserFields(user.id, {
       email: input.email === undefined ? undefined : input.email || null,
       mcName: input.mcName,

@@ -40,11 +40,14 @@ export default function ProfilePage() {
   const { message, modal } = AntApp.useApp();
   const { user, config, signOut, applyUser } = useSession();
   const navigate = useNavigate();
-  const [profileForm] = Form.useForm<{ email?: string; mcName: string }>();
+  const [profileForm] = Form.useForm<{ email?: string; emailCode?: string; mcName: string }>();
   const [passwordForm] = Form.useForm<{ currentPassword: string; newPassword: string; confirm: string }>();
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [savingTexture, setSavingTexture] = useState(false);
+  const [sendingEmailCode, setSendingEmailCode] = useState(false);
+  const [emailCooldown, setEmailCooldown] = useState(0);
+  const watchedEmail = Form.useWatch('email', profileForm);
 
   if (!user) return null;
 
@@ -115,14 +118,47 @@ export default function ProfilePage() {
     }
   };
 
-  const updateProfile = async (values: { email?: string; mcName: string }) => {
+  const normalizedWatchedEmail = (watchedEmail ?? '').trim().toLowerCase();
+  const normalizedCurrentEmail = (user.email ?? '').trim().toLowerCase();
+  const emailChanged = normalizedWatchedEmail !== '' && normalizedWatchedEmail !== normalizedCurrentEmail;
+
+  const sendEmailChangeCode = async () => {
+    const rawEmail = (profileForm.getFieldValue('email') ?? '').trim();
+    if (!rawEmail) {
+      message.warning('请先填写新邮箱');
+      return;
+    }
+    setSendingEmailCode(true);
+    try {
+      await api.sendCode(rawEmail, 'change_email');
+      message.success('验证码已发送到新邮箱');
+      setEmailCooldown(60);
+      const timer = window.setInterval(() => {
+        setEmailCooldown((prev) => {
+          if (prev <= 1) {
+            window.clearInterval(timer);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    } catch (error) {
+      message.error(error instanceof ApiError ? error.message : '发送验证码失败');
+    } finally {
+      setSendingEmailCode(false);
+    }
+  };
+
+  const updateProfile = async (values: { email?: string; emailCode?: string; mcName: string }) => {
     setSavingProfile(true);
     try {
       const result = await api.updateProfile({
         email: values.email?.trim() || null,
+        emailCode: emailChanged ? values.emailCode?.trim() || undefined : undefined,
         mcName: values.mcName?.trim() || user.mcName,
       });
       applyUser(result.user as PublicUser);
+      profileForm.setFieldValue('emailCode', '');
       message.success('资料已更新');
     } catch (error) {
       message.error(error instanceof ApiError ? error.message : '保存失败');
@@ -224,6 +260,27 @@ export default function ProfilePage() {
               <Form.Item name="email" label="邮箱" rules={[{ type: 'email', message: '邮箱格式不正确' }]}>
                 <Input placeholder="可选，用于找回账号" />
               </Form.Item>
+              {emailChanged ? (
+                <Form.Item
+                  name="emailCode"
+                  label="新邮箱验证码"
+                  rules={[
+                    { required: true, message: '请输入新邮箱收到的 6 位验证码' },
+                    { pattern: /^\d{6}$/, message: '验证码为 6 位数字' },
+                  ]}
+                >
+                  <Space.Compact style={{ width: '100%' }}>
+                    <Input placeholder="6 位数字验证码" maxLength={6} />
+                    <Button
+                      loading={sendingEmailCode}
+                      disabled={emailCooldown > 0}
+                      onClick={() => void sendEmailChangeCode()}
+                    >
+                      {emailCooldown > 0 ? `${emailCooldown}s` : '发送验证码'}
+                    </Button>
+                  </Space.Compact>
+                </Form.Item>
+              ) : null}
               <Button type="primary" htmlType="submit" loading={savingProfile}>
                 保存资料
               </Button>

@@ -1,9 +1,75 @@
 import type { Branding } from '@mclink/shared';
-import type { ThemeConfig } from 'antd';
+import { theme as antdThemePreset, type ThemeConfig } from 'antd';
+import { useEffect, useState } from 'react';
 
-export function antdTheme(branding: Branding | null | undefined): ThemeConfig {
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+const THEME_STORAGE_KEY = 'mclink:theme';
+
+export function readThemeMode(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+  } catch {
+    /* ignore */
+  }
+  return 'system';
+}
+
+export function saveThemeMode(mode: ThemeMode): void {
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, mode);
+  } catch {
+    /* ignore */
+  }
+}
+
+function getSystemDark(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+export function useThemeMode(): {
+  mode: ThemeMode;
+  isDark: boolean;
+  setMode: (mode: ThemeMode) => void;
+  cycleMode: () => void;
+} {
+  const [mode, setModeState] = useState<ThemeMode>(() => readThemeMode());
+  const [systemDark, setSystemDark] = useState<boolean>(() => getSystemDark());
+
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const isDark = mode === 'dark' || (mode === 'system' && systemDark);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+  }, [isDark]);
+
+  const setMode = (next: ThemeMode) => {
+    setModeState(next);
+    saveThemeMode(next);
+  };
+
+  const cycleMode = () => {
+    const order: ThemeMode[] = ['system', 'dark', 'light'];
+    const next = order[(order.indexOf(mode) + 1) % order.length] ?? 'system';
+    setMode(next);
+  };
+
+  return { mode, isDark, setMode, cycleMode };
+}
+
+export function antdTheme(branding: Branding | null | undefined, isDark = false): ThemeConfig {
   const primary = branding?.themeColor && /^#[0-9a-fA-F]{6}$/.test(branding.themeColor) ? branding.themeColor : '#1677ff';
   return {
+    algorithm: isDark ? antdThemePreset.darkAlgorithm : antdThemePreset.defaultAlgorithm,
     token: {
       colorPrimary: primary,
       borderRadius: 8,
@@ -12,13 +78,13 @@ export function antdTheme(branding: Branding | null | undefined): ThemeConfig {
     },
     components: {
       Layout: {
-        headerBg: '#ffffff',
-        bodyBg: '#f5f7fa',
+        headerBg: isDark ? '#161b22' : '#ffffff',
+        bodyBg: isDark ? '#0d1117' : '#f5f7fa',
         headerHeight: 64,
         headerPadding: '0 24px',
       },
       Card: { borderRadiusLG: 12 },
-      Table: { headerBg: '#fafafa' },
+      Table: { headerBg: isDark ? '#1c2128' : '#fafafa' },
     },
   };
 }

@@ -494,7 +494,7 @@ export default function ProfilePage() {
             </Space>
           </Col>
         </Row>
-        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #f0f0f0' }}>
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(128, 128, 128, 0.2)' }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
             <InfoCircleOutlined style={{ marginRight: 6 }} />
             上传后重进游戏即可生效（自动同步 Yggdrasil 签名）

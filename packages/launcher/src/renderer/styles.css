@@ -216,3 +216,41 @@ body {
   color: #8b949e;
   font-size: 12px;
 }
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+:root[data-theme='dark'] body {
+  background: #0d1117;
+  color: #e6edf3;
+}
+
+:root[data-theme='dark'] .mclink-header {
+  background: #161b22;
+  border-bottom-color: #30363d;
+}
+
+:root[data-theme='dark'] .mclink-forum {
+  background: #161b22;
+  border-color: #30363d;
+}
+
+:root[data-theme='dark'] .mclink-pack-row {
+  background: #161b22;
+  border-color: #30363d;
+}
+
+:root[data-theme='dark'] .mclink-pack-row .desc {
+  color: #8b949e;
+}
+
+:root[data-theme='dark'] .mclink-onboarding {
+  background: radial-gradient(1200px 600px at 20% 0%, #103236 0%, #0d1117 55%);
+}
+
+:root[data-theme='dark'] .mclink-onboarding .card {
+  background: #161b22;
+  border: 1px solid #30363d;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+}

@@ -202,7 +202,7 @@ export default function ThreadPage() {
         {thread ? (
           <>
             {posts.map((post) => (
-              <div key={post.id} style={{ padding: '14px 0', borderTop: post.floor === 1 ? 'none' : '1px solid #f0f0f0' }}>
+              <div key={post.id} style={{ padding: '14px 0', borderTop: post.floor === 1 ? 'none' : '1px solid rgba(128, 128, 128, 0.2)' }}>
                 <Space align="start" size={12} style={{ width: '100%' }}>
                   <SkinHead
                     skinUrl={post.author.skinUrl}

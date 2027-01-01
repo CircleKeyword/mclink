@@ -28,7 +28,7 @@ export default function AdminLayout() {
 
   return (
     <Layout style={{ background: 'transparent', gap: 16 }}>
-      <Sider width={200} theme="light" style={{ borderRadius: 12, overflow: 'hidden', height: 'fit-content' }}>
+      <Sider width={200} style={{ background: 'transparent', borderRadius: 12, overflow: 'hidden', height: 'fit-content' }}>
         <Menu mode="inline" selectedKeys={selected ? [selected] : ['/admin']} items={items} style={{ borderInlineEnd: 'none' }} />
       </Sider>
       <Content style={{ minWidth: 0 }}>

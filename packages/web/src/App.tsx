@@ -3,7 +3,7 @@ import zhCN from 'antd/locale/zh_CN';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { SessionProvider, useSession } from './session';
-import { antdTheme } from './theme';
+import { antdTheme, useThemeMode } from './theme';
 import type { ReactNode } from 'react';
 
 import HomePage from './pages/HomePage';
@@ -26,7 +26,7 @@ import AdminDeploy from './pages/admin/AdminDeploy';
 
 function FullPageSpin() {
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#f5f7fa' }}>
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
       <Spin size="large" tip="正在连接 MCLink 服务端…">
         <div style={{ width: 240, height: 80 }} />
       </Spin>
@@ -74,10 +74,11 @@ function RequireAdmin({ children }: { children: ReactNode }) {
 
 function AppRoutes() {
   const { config, loading } = useSession();
+  const themeState = useThemeMode();
   if (loading) return <FullPageSpin />;
 
   return (
-    <ConfigProvider theme={antdTheme(config?.branding)} locale={zhCN}>
+    <ConfigProvider theme={antdTheme(config?.branding, themeState.isDark)} locale={zhCN}>
       <AntApp>
         <Routes>
           <Route path="/setup" element={<SetupPage />} />
@@ -87,7 +88,7 @@ function AppRoutes() {
           <Route
             element={
               <RequireInitialized>
-                <AppShell />
+                <AppShell themeMode={themeState.mode} isDark={themeState.isDark} onCycleTheme={themeState.cycleMode} />
               </RequireInitialized>
             }
           >

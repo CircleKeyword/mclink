@@ -3,18 +3,27 @@ import {
   ExportOutlined,
   GlobalOutlined,
   LogoutOutlined,
+  MoonOutlined,
   ReloadOutlined,
   SettingOutlined,
   SkinOutlined,
+  SunOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useEffect, useRef, useState } from 'react';
 import type { AppState, LocalPackState } from '../shared/ipc';
+import type { ThemeMode } from './App';
 import { PackPanel } from './PackPanel';
 import { resolveTextureUrl, SkinHead, SkinModal } from './SkinModal';
 import mclinkLogo from './assets/logo-mclink.svg';
 
 const { Text } = Typography;
+
+const THEME_LABEL: Record<ThemeMode, string> = {
+  system: '外观：跟随系统（点击切换）',
+  dark: '外观：深色（点击切换）',
+  light: '外观：浅色（点击切换）',
+};
 
 interface ForumView extends HTMLElement {
   reload?: () => void;
@@ -28,6 +37,9 @@ export function Shell(props: {
   onState: (state: AppState) => void;
   onSettings: () => void;
   onReload: () => void;
+  themeMode: ThemeMode;
+  isDark: boolean;
+  onCycleTheme: () => void;
 }): JSX.Element {
   const { modal } = AntApp.useApp();
   const viewRef = useRef<ForumView | null>(null);
@@ -78,6 +90,15 @@ export function Shell(props: {
             <Button size="small" type="text" icon={<ExportOutlined />} onClick={openWeb}>
               网页版
             </Button>
+          </Tooltip>
+          <Tooltip title={THEME_LABEL[props.themeMode]}>
+            <Button
+              size="small"
+              type="text"
+              icon={props.isDark ? <MoonOutlined /> : <SunOutlined />}
+              onClick={props.onCycleTheme}
+              aria-label={THEME_LABEL[props.themeMode]}
+            />
           </Tooltip>
           <Tooltip title="刷新整合包与服务器信息">
             <Button size="small" type="text" icon={<ReloadOutlined />} onClick={props.onReload} />

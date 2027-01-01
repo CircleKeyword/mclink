@@ -1,4 +1,4 @@
-import { Dropdown, Layout, Menu, Space, Typography, Button, Tag } from 'antd';
+import { Dropdown, Layout, Menu, Space, Tooltip, Typography, Button, Tag } from 'antd';
 import {
   AppstoreOutlined,
   CommentOutlined,
@@ -7,18 +7,34 @@ import {
   HomeOutlined,
   LoginOutlined,
   LogoutOutlined,
+  MoonOutlined,
   SettingOutlined,
+  SunOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../session';
-import { brandText } from '../theme';
+import { brandText, type ThemeMode } from '../theme';
 import { SkinHead } from './SkinPreview';
 
 const { Header, Content, Footer } = Layout;
 
-export function AppShell() {
+const THEME_LABEL: Record<ThemeMode, string> = {
+  system: '外观：跟随系统（点击切换）',
+  dark: '外观：深色（点击切换）',
+  light: '外观：浅色（点击切换）',
+};
+
+export function AppShell({
+  themeMode,
+  isDark,
+  onCycleTheme,
+}: {
+  themeMode: ThemeMode;
+  isDark: boolean;
+  onCycleTheme: () => void;
+}) {
   const { config, user, isAdmin, signOut } = useSession();
   const location = useLocation();
   const navigate = useNavigate();
@@ -102,6 +118,15 @@ export function AppShell() {
           items={items}
           style={{ flex: 1, minWidth: 0, borderBottom: 'none' }}
         />
+
+        <Tooltip title={THEME_LABEL[themeMode]}>
+          <Button
+            type="text"
+            icon={isDark ? <MoonOutlined /> : <SunOutlined />}
+            onClick={onCycleTheme}
+            aria-label={THEME_LABEL[themeMode]}
+          />
+        </Tooltip>
 
         {!embedded ? (
         <Space size={12}>

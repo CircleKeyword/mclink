@@ -5,7 +5,13 @@ import { LoginCard, Onboarding } from './Onboarding';
 import { SettingsDrawer } from './SettingsDrawer';
 import { Shell } from './Shell';
 
-export default function App(): JSX.Element {
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export default function App(props: {
+  themeMode: ThemeMode;
+  isDark: boolean;
+  onCycleTheme: () => void;
+}): JSX.Element {
   const { message } = AntApp.useApp();
   const [state, setState] = useState<AppState | null>(null);
   const [localPacks, setLocalPacks] = useState<LocalPackState[]>([]);
@@ -93,6 +99,9 @@ export default function App(): JSX.Element {
           onState={setState}
           onSettings={() => setSettingsOpen(true)}
           onReload={() => void refresh(true)}
+          themeMode={props.themeMode}
+          isDark={props.isDark}
+          onCycleTheme={props.onCycleTheme}
         />
       )}
       <SettingsDrawer open={settingsOpen} state={state} onClose={() => setSettingsOpen(false)} onState={setState} />

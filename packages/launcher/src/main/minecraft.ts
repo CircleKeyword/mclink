@@ -6,6 +6,7 @@ import type { LoaderType } from '@mclink/shared';
 import type { LaunchProgress } from '../shared/ipc.js';
 import { downloadFile, ensureDir, fileSha1, readJson } from './download.js';
 import { resolveJava } from './java.js';
+import { ensureManagedJava } from './java-install.js';
 
 const BMCLAPI = 'https://bmclapi2.bangbang93.com';
 
@@ -410,7 +411,7 @@ async function loadForgeProfile(
     }
 
     emit(options, 'prepare', 7, '安装 Forge（首次需要一两分钟）…');
-    const java = await resolveJava(Math.max(options.javaMajor, 8), options.javaPath);
+    const java = await resolveOrInstallJava(Math.max(options.javaMajor, 8), options);
     await prefetchForgeLibraries(options, installerPath, options.installDir);
     await runInstaller(java.path, installerPath, options.installDir, options);
   }
@@ -815,11 +816,23 @@ function isNewClasspathFormat(versionJson: VersionJson): boolean {
   return jvm.some((entry) => (typeof entry === 'string' ? entry.includes('${classpath}') : false));
 }
 
+async function resolveOrInstallJava(required: number, options: LaunchOptions) {
+  try {
+    return await resolveJava(required, options.javaPath);
+  } catch (error) {
+    if (options.javaPath) throw error;
+    emit(options, 'prepare', 2, `未找到 Java ${required}，正在自动下载…`);
+    return ensureManagedJava(required, options.installDir, (percent, message) => {
+      emit(options, 'prepare', percent, message);
+    });
+  }
+}
+
 export async function launchGame(options: LaunchOptions): Promise<RunningGame> {
   const prepared = await prepareGame(options);
 
   emit(options, 'jvm', 88, '查找 Java 运行时…');
-  const java = await resolveJava(options.javaMajor, options.javaPath);
+  const java = await resolveOrInstallJava(options.javaMajor, options);
 
   const classpathSeparator = process.platform === 'win32' ? ';' : ':';
   const mapping: Record<string, string> = {

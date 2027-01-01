@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS categories (
   name        TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   sort        INTEGER NOT NULL DEFAULT 0,
+  staff_only  INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL
 );
 
@@ -183,8 +184,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_log(created_at);
 `;
 
-const SEED_CATEGORIES: Array<{ slug: string; name: string; description: string; sort: number }> = [
-  { slug: 'announcements', name: '服务器公告', description: '开服、维护、活动与规则更新', sort: 10 },
+const SEED_CATEGORIES: Array<{ slug: string; name: string; description: string; sort: number; staffOnly?: boolean }> = [
+  { slug: 'announcements', name: '服务器公告', description: '开服、维护、活动与规则更新', sort: 10, staffOnly: true },
   { slug: 'general', name: '综合讨论', description: '随便聊聊，交个朋友', sort: 20 },
   { slug: 'packs', name: '整合包与教程', description: '整合包玩法、配置与更新说明', sort: 30 },
   { slug: 'help', name: '问题求助', description: '启动器或游戏内遇到问题来这里', sort: 40 },
@@ -208,6 +209,14 @@ function migrate(db: DatabaseSync): void {
   if (!columns.has('skin_hash')) db.exec('ALTER TABLE users ADD COLUMN skin_hash TEXT');
   if (!columns.has('skin_model')) db.exec("ALTER TABLE users ADD COLUMN skin_model TEXT NOT NULL DEFAULT 'default'");
   if (!columns.has('cape_hash')) db.exec('ALTER TABLE users ADD COLUMN cape_hash TEXT');
+
+  const categoryColumns = new Set(
+    (db.prepare('PRAGMA table_info(categories)').all() as Array<{ name: string }>).map((row) => row.name),
+  );
+  if (!categoryColumns.has('staff_only')) {
+    db.exec('ALTER TABLE categories ADD COLUMN staff_only INTEGER NOT NULL DEFAULT 0');
+    db.exec("UPDATE categories SET staff_only = 1 WHERE slug = 'announcements'");
+  }
 }
 
 function seed(db: DatabaseSync): void {
@@ -215,10 +224,10 @@ function seed(db: DatabaseSync): void {
   if ((row?.c ?? 0) > 0) return;
   const now = new Date().toISOString();
   const insert = db.prepare(
-    'INSERT INTO categories (slug, name, description, sort, created_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO categories (slug, name, description, sort, staff_only, created_at) VALUES (?, ?, ?, ?, ?, ?)',
   );
   for (const category of SEED_CATEGORIES) {
-    insert.run(category.slug, category.name, category.description, category.sort, now);
+    insert.run(category.slug, category.name, category.description, category.sort, category.staffOnly ? 1 : 0, now);
   }
 }
 

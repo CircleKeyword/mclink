@@ -8,7 +8,6 @@ import {
 } from '@ant-design/icons';
 import {
   App as AntApp,
-  Avatar,
   Button,
   Card,
   Divider,
@@ -29,6 +28,7 @@ import { useAsync } from '../hooks';
 import { useSession } from '../session';
 import { relativeTime } from '../theme';
 import { MarkdownView } from '../components/MarkdownView';
+import { SkinHead } from '../components/SkinPreview';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -39,7 +39,7 @@ export default function ThreadPage() {
   const page = Number(searchParams.get('page') ?? '1') || 1;
   const navigate = useNavigate();
   const { message } = AntApp.useApp();
-  const { user, isStaff, isAdmin } = useSession();
+  const { user, isStaff } = useSession();
 
   const detail = useAsync(() => api.thread(threadId, page), [threadId, page]);
   const [reply, setReply] = useState('');
@@ -63,7 +63,13 @@ export default function ThreadPage() {
       await api.createPost(threadId, reply.trim());
       setReply('');
       message.success('回复成功');
-      detail.reload();
+      const nextTotal = (detail.data?.totalPosts ?? 0) + 1;
+      const lastPage = Math.max(1, Math.ceil(nextTotal / 15));
+      if (lastPage > page) {
+        setSearchParams({ page: String(lastPage) });
+      } else {
+        detail.reload();
+      }
     } catch (error) {
       message.error(error instanceof ApiError ? error.message : '回复失败');
     } finally {
@@ -116,8 +122,12 @@ export default function ThreadPage() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Space>
-        <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/forum')}>
-          返回论坛
+        <Button
+          type="text"
+          icon={<ArrowLeftOutlined />}
+          onClick={() => navigate(thread ? `/forum/c/${thread.categorySlug}` : '/forum')}
+        >
+          {thread ? `返回 ${thread.categoryName}` : '返回论坛'}
         </Button>
       </Space>
 
@@ -163,13 +173,11 @@ export default function ThreadPage() {
                   {thread.locked ? '解锁' : '锁定'}
                 </Button>
               </Tooltip>
-              {isAdmin ? (
-                <Popconfirm title="确定删除这个帖子？" onConfirm={() => void deleteThread()}>
-                  <Button size="small" danger icon={<DeleteOutlined />}>
-                    删除
-                  </Button>
-                </Popconfirm>
-              ) : null}
+              <Popconfirm title="确定删除这个帖子？" onConfirm={() => void deleteThread()}>
+                <Button size="small" danger icon={<DeleteOutlined />}>
+                  删除
+                </Button>
+              </Popconfirm>
             </Space>
           ) : null
         }
@@ -179,9 +187,12 @@ export default function ThreadPage() {
             {posts.map((post) => (
               <div key={post.id} style={{ padding: '14px 0', borderTop: post.floor === 1 ? 'none' : '1px solid #f0f0f0' }}>
                 <Space align="start" size={12} style={{ width: '100%' }}>
-                  <Avatar style={{ background: post.author.avatarColor, flexShrink: 0 }}>
-                    {post.author.mcName.slice(0, 1).toUpperCase()}
-                  </Avatar>
+                  <SkinHead
+                    skinUrl={post.author.skinUrl}
+                    size={36}
+                    fallbackColor={post.author.avatarColor}
+                    fallbackText={post.author.mcName.slice(0, 1).toUpperCase()}
+                  />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <Space size={8} wrap style={{ marginBottom: 6 }}>
                       <Text strong>{post.author.mcName}</Text>
@@ -218,23 +229,23 @@ export default function ThreadPage() {
                         ) : (
                           <MarkdownView content={post.content} />
                         )}
-                        {user && !post.deleted && (post.author.id === user.id || isStaff) ? (
+                        {user && !post.deleted && (isStaff || (post.author.id === user.id && !thread.locked)) ? (
                           <Space size={4} style={{ marginTop: 8 }}>
-                            {post.author.id === user.id ? (
-                              <Button
-                                type="link"
-                                size="small"
-                                icon={<EditOutlined />}
-                                onClick={() => setEditing({ id: post.id, content: post.content })}
-                              >
-                                编辑
-                              </Button>
+                            <Button
+                              type="link"
+                              size="small"
+                              icon={<EditOutlined />}
+                              onClick={() => setEditing({ id: post.id, content: post.content })}
+                            >
+                              编辑
+                            </Button>
+                            {post.floor !== 1 ? (
+                              <Popconfirm title="删除这个楼层？" onConfirm={() => void removePost(post.id)}>
+                                <Button type="link" size="small" danger icon={<DeleteOutlined />}>
+                                  删除
+                                </Button>
+                              </Popconfirm>
                             ) : null}
-                            <Popconfirm title="删除这个楼层？" onConfirm={() => void removePost(post.id)}>
-                              <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-                                删除
-                              </Button>
-                            </Popconfirm>
                           </Space>
                         ) : null}
                       </>
@@ -247,11 +258,18 @@ export default function ThreadPage() {
             <Divider style={{ margin: '8px 0 16px' }} />
 
             {user ? (
-              thread.locked ? (
+              thread.locked && !isStaff ? (
                 <Text type="secondary">该帖子已锁定，无法回复。</Text>
               ) : (
                 <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                  <Text strong>发表回复</Text>
+                  <Space size={8}>
+                    <Text strong>发表回复</Text>
+                    {thread.locked ? (
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        当前帖子已锁定，仅管理员和版主可回复
+                      </Text>
+                    ) : null}
+                  </Space>
                   <Input.TextArea
                     rows={4}
                     value={reply}
@@ -282,7 +300,7 @@ export default function ThreadPage() {
                 <Pagination
                   current={page}
                   pageSize={15}
-                  total={(detail.data?.pageCount ?? 1) * 15}
+                  total={detail.data?.totalPosts ?? 0}
                   showSizeChanger={false}
                   onChange={(next) => setSearchParams(next > 1 ? { page: String(next) } : {})}
                 />

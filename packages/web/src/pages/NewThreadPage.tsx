@@ -1,8 +1,9 @@
 import { App as AntApp, Button, Card, Form, Input, Select, Space, Typography } from 'antd';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useAsync } from '../hooks';
+import { useSession } from '../session';
 
 const { Title, Text } = Typography;
 
@@ -15,9 +16,29 @@ interface NewThreadForm {
 export default function NewThreadPage() {
   const { message } = AntApp.useApp();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { isStaff } = useSession();
   const categories = useAsync(() => api.categories(), []);
   const [form] = Form.useForm<NewThreadForm>();
   const [loading, setLoading] = useState(false);
+
+  const requestedSlug = searchParams.get('category');
+
+  useEffect(() => {
+    const items = categories.data?.items;
+    if (!items || form.getFieldValue('categoryId')) return;
+    if (requestedSlug) {
+      const matched = items.find((item) => item.slug === requestedSlug && (!item.staffOnly || isStaff));
+      if (matched) {
+        form.setFieldValue('categoryId', matched.id);
+        return;
+      }
+    }
+    const firstWritable = items.find((item) => !item.staffOnly || isStaff);
+    if (firstWritable && !requestedSlug) {
+      form.setFieldValue('categoryId', firstWritable.id);
+    }
+  }, [categories.data, requestedSlug, isStaff, form]);
 
   const onFinish = async (values: NewThreadForm) => {
     setLoading(true);
@@ -49,10 +70,14 @@ export default function NewThreadPage() {
           <Select
             placeholder="选择要发布到的版块"
             loading={categories.loading}
-            options={(categories.data?.items ?? []).map((item) => ({
-              value: item.id,
-              label: `${item.name}${item.description ? ` · ${item.description}` : ''}`,
-            }))}
+            options={(categories.data?.items ?? []).map((item) => {
+              const lockedForUser = item.staffOnly && !isStaff;
+              return {
+                value: item.id,
+                disabled: lockedForUser,
+                label: `${item.name}${lockedForUser ? '（仅管理组可发帖）' : ''}${item.description ? ` · ${item.description}` : ''}`,
+              };
+            })}
           />
         </Form.Item>
         <Form.Item

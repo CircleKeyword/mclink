@@ -20,6 +20,7 @@ import AdminLayout from './pages/admin/AdminLayout';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminUsers from './pages/admin/AdminUsers';
 import AdminPacks from './pages/admin/AdminPacks';
+import AdminCategories from './pages/admin/AdminCategories';
 import AdminSettings from './pages/admin/AdminSettings';
 import AdminDeploy from './pages/admin/AdminDeploy';
 
@@ -110,6 +111,7 @@ function AppRoutes() {
               <Route index element={<AdminDashboard />} />
               <Route path="users" element={<AdminUsers />} />
               <Route path="packs" element={<AdminPacks />} />
+              <Route path="forum" element={<AdminCategories />} />
               <Route path="settings" element={<AdminSettings />} />
               <Route path="deploy" element={<AdminDeploy />} />
             </Route>

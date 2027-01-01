@@ -2,14 +2,16 @@ import {
   CommentOutlined,
   EyeOutlined,
   FileTextOutlined,
+  LockOutlined,
   PlusOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
-import { Avatar, Button, Card, Col, Empty, Input, List, Pagination, Row, Space, Tag, Typography } from 'antd';
-import { useMemo, useState, type ReactNode } from 'react';
+import { Button, Card, Col, Empty, Input, List, Pagination, Row, Space, Tag, Tooltip, Typography } from 'antd';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { ForumCategory, ThreadListItem } from '@mclink/shared';
 import { api } from '../api';
+import { SkinHead } from '../components/SkinPreview';
 import { useAsync } from '../hooks';
 import { useSession } from '../session';
 import { relativeTime } from '../theme';
@@ -20,11 +22,14 @@ export default function ForumListPage() {
   const { slug } = useParams<{ slug: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { user, config } = useSession();
-  const [keyword, setKeyword] = useState(searchParams.get('q') ?? '');
-
+  const { user, config, isStaff } = useSession();
   const page = Number(searchParams.get('page') ?? '1') || 1;
   const q = searchParams.get('q') ?? '';
+  const [keyword, setKeyword] = useState(q);
+
+  useEffect(() => {
+    setKeyword(q);
+  }, [q, slug]);
 
   const categories = useAsync(() => api.categories(), []);
   const threads = useAsync(() => api.threads({ category: slug, q: q || undefined, page }), [slug, q, page]);
@@ -34,14 +39,20 @@ export default function ForumListPage() {
     [categories.data, slug],
   );
 
+  const canPostHere = !current?.staffOnly || isStaff;
+
   const go = (next: { page?: number; q?: string; slug?: string }) => {
     const params = new URLSearchParams();
     const nextQ = next.q !== undefined ? next.q : q;
-    if (next.slug !== undefined ? next.slug : slug) {
-      return navigate(`/forum/c/${next.slug !== undefined ? next.slug : slug}${nextQ ? `?q=${encodeURIComponent(nextQ)}` : ''}`);
-    }
+    const nextPage = next.page !== undefined ? next.page : page;
+    const targetSlug = next.slug !== undefined ? next.slug : slug;
     if (nextQ) params.set('q', nextQ);
-    if (next.page && next.page > 1) params.set('page', String(next.page));
+    if (nextPage > 1) params.set('page', String(nextPage));
+    const qs = params.toString();
+    if (targetSlug) {
+      navigate(`/forum/c/${targetSlug}${qs ? `?${qs}` : ''}`);
+      return;
+    }
     setSearchParams(params);
   };
 
@@ -64,7 +75,8 @@ export default function ForumListPage() {
                 active={category.slug === slug}
                 name={category.name}
                 description={category.description}
-                icon={<FileTextOutlined />}
+                icon={category.staffOnly ? <LockOutlined /> : <FileTextOutlined />}
+                staffOnly={category.staffOnly}
                 count={category.threadCount}
                 onClick={() => navigate(`/forum/c/${category.slug}`)}
               />
@@ -82,9 +94,18 @@ export default function ForumListPage() {
         <Card
           title={
             <Space direction="vertical" size={0}>
-              <Title level={4} style={{ margin: 0 }}>
-                {current?.name ?? '全部主题'}
-              </Title>
+              <Space size={6} align="center">
+                <Title level={4} style={{ margin: 0 }}>
+                  {current?.name ?? '全部主题'}
+                </Title>
+                {current?.staffOnly ? (
+                  <Tooltip title="仅管理员和版主可在此版块发布主题">
+                    <Tag icon={<LockOutlined />} color="orange" style={{ marginInlineEnd: 0 }}>
+                      仅管理组发帖
+                    </Tag>
+                  </Tooltip>
+                ) : null}
+              </Space>
               <Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
                 {current?.description ?? '服务器公告、玩法讨论与问题求助'}
               </Text>
@@ -102,9 +123,21 @@ export default function ForumListPage() {
                 style={{ width: 200 }}
               />
               {user ? (
-                <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/forum/new')}>
-                  发帖
-                </Button>
+                canPostHere ? (
+                  <Button
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => navigate(`/forum/new${slug ? `?category=${encodeURIComponent(slug)}` : ''}`)}
+                  >
+                    发帖
+                  </Button>
+                ) : (
+                  <Tooltip title="仅管理员和版主可在此版块发布主题">
+                    <Button type="primary" icon={<LockOutlined />} disabled>
+                      发帖
+                    </Button>
+                  </Tooltip>
+                )
               ) : (
                 <Button icon={<PlusOutlined />} onClick={() => navigate('/login')}>
                   登录后发帖
@@ -140,7 +173,14 @@ export default function ForumListPage() {
                     ]}
                   >
                     <List.Item.Meta
-                      avatar={<Avatar style={{ background: thread.author.avatarColor }}>{thread.author.mcName.slice(0, 1).toUpperCase()}</Avatar>}
+                      avatar={
+                        <SkinHead
+                          skinUrl={thread.author.skinUrl}
+                          size={36}
+                          fallbackColor={thread.author.avatarColor}
+                          fallbackText={thread.author.mcName.slice(0, 1).toUpperCase()}
+                        />
+                      }
                       title={
                         <Space size={6} wrap>
                           {thread.pinned ? <Tag color="volcano">置顶</Tag> : null}
@@ -191,6 +231,7 @@ function CategoryItem({
   name,
   description,
   icon,
+  staffOnly,
   count,
   onClick,
 }: {
@@ -198,6 +239,7 @@ function CategoryItem({
   name: string;
   description?: string;
   icon: ReactNode;
+  staffOnly?: boolean;
   count?: number;
   onClick: () => void;
 }) {
@@ -221,7 +263,14 @@ function CategoryItem({
         <Space size={8}>
           <span style={{ color: active ? '#1677ff' : '#8c8c8c' }}>{icon}</span>
           <div style={{ lineHeight: 1.3 }}>
-            <div style={{ fontWeight: active ? 600 : 500, fontSize: 13 }}>{name}</div>
+            <div style={{ fontWeight: active ? 600 : 500, fontSize: 13 }}>
+              {name}
+              {staffOnly ? (
+                <Text type="secondary" style={{ fontSize: 11, fontWeight: 400, marginLeft: 4 }}>
+                  公告
+                </Text>
+              ) : null}
+            </div>
             {description ? (
               <div style={{ fontSize: 11, color: '#8c8c8c', maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {description}

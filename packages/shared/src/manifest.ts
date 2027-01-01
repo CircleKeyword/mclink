@@ -105,6 +105,7 @@ export const categoryInputSchema = z.object({
   name: z.string().trim().min(1).max(40),
   description: z.string().trim().max(200).default(''),
   sort: z.number().int().min(0).max(9999).default(0),
+  staffOnly: z.boolean().default(false),
 });
 
 export const packCreateSchema = z.object({

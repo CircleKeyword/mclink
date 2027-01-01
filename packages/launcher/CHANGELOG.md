@@ -2,6 +2,19 @@
 
 本项目遵循语义化版本。未发布版本的变更记录在顶部。
 
+## [0.1.24] - 2027-01-01
+
+### 新增
+- 启动器支持自动下载安装 Eclipse Temurin JRE（MirrorZ → 清华 TUNA → 官方 Adoptium 回退，流式 SHA-256 校验），安装至 `<installDir>/runtimes/java-<major>/`（#42）。
+- 论坛版块新增 `staffOnly` 权限（迁移自动将「服务器公告」设为仅管理组可发帖），后台新增 `/admin/forum` 版块管理页；论坛列表与详情改用 `SkinHead` 皮肤头像（#43）。
+
+### 修复
+- 修复打包后 Electron 启动器皮肤预览 CORS 失败问题（#42）。
+- 修复论坛删帖/编辑/锁定帖前后端权限不一致、`deletePost` 漏校验与未扣减回复数、版块内翻页丢失 `page`、回帖不跳末页、分页总数伪造等问题，并补齐审计日志与独立限流（#43）。
+- 修复 `resolveSession` 将 24 小时 OAuth `access_token` 误续期为 30 天、启动器重试一次性 `POST /api/oauth/token`、切服不清旧账号及登出未吊销服务端会话等问题；为 `/api/oauth/token` 增加独立限流（#44）。
+- 修复论坛搜索反斜杠未转义、非法 `authorId` 忽略过滤、删最新回复未回退排序、翻页虚高浏览量、搜索框清除不刷新及内嵌模式跳转登录等边界问题（#45）。
+- 安全加固：拒绝非 `.zip`/多余上传字段时改为 `part.file.resume()` 防 OOM；`/api/auth/send-code` 脱敏 SMTP 错误；换绑邮箱增加验证码校验；Electron `<webview>` 增加 `will-navigate` 同源限制（#46）。
+
 ## [0.1.23] - 2026-12-31
 
 ### 新增

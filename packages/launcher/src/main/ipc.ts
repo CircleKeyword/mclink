@@ -259,7 +259,7 @@ export function registerIpc(): void {
   });
 
   ipcMain.handle('auth:logout', async () => {
-    const token = runtime.account?.accessToken;
+    const token = runtime.account?.token;
     const api = currentApi();
     logEvent('auth', '退出登录', { userId: runtime.account?.user.id });
     if (token && api) {

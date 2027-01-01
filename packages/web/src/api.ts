@@ -199,6 +199,13 @@ export const api = {
 
   /* --------------------------------- 论坛 --------------------------------- */
   categories: () => request<{ items: ForumCategory[] }>('/api/forum/categories'),
+  createCategory: (input: { slug: string; name: string; description?: string; sort?: number; staffOnly?: boolean }) =>
+    request<{ category: ForumCategory }>('/api/forum/categories', { body: input }),
+  updateCategory: (
+    id: number,
+    patch: { name?: string; description?: string; sort?: number; staffOnly?: boolean },
+  ) => request<{ category: ForumCategory }>(`/api/forum/categories/${id}`, { method: 'PATCH', body: patch }),
+  deleteCategory: (id: number) => request<{ ok: boolean }>(`/api/forum/categories/${id}`, { method: 'DELETE' }),
   threads: (params: { category?: string; q?: string; page?: number; pageSize?: number } = {}) => {
     const search = new URLSearchParams();
     if (params.category) search.set('category', params.category);

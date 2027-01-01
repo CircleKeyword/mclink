@@ -149,7 +149,7 @@ export default function AdminCategories() {
               width: 80,
             },
             {
-              title: '主题 / 回复',
+              title: '主题 / 帖子',
               width: 110,
               render: (_value, row) => (
                 <Text type="secondary">

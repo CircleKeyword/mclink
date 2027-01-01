@@ -36,7 +36,15 @@ export default function ThreadPage() {
   const { id } = useParams<{ id: string }>();
   const threadId = Number(id);
   const [searchParams, setSearchParams] = useSearchParams();
-  const page = Number(searchParams.get('page') ?? '1') || 1;
+  const rawPage = Number(searchParams.get('page') ?? '1');
+  const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+  const embedded = (() => {
+    try {
+      return new URLSearchParams(window.location.search).get('embed') === '1' || window.sessionStorage.getItem('mclink:embed') === '1';
+    } catch {
+      return false;
+    }
+  })();
   const navigate = useNavigate();
   const { message } = AntApp.useApp();
   const { user, isStaff } = useSession();
@@ -79,8 +87,13 @@ export default function ThreadPage() {
 
   const saveEdit = async () => {
     if (!editing) return;
+    const trimmed = editing.content.trim();
+    if (!trimmed) {
+      message.warning('内容不能为空');
+      return;
+    }
     try {
-      await api.updatePost(editing.id, editing.content.trim());
+      await api.updatePost(editing.id, trimmed);
       setEditing(null);
       message.success('已保存修改');
       detail.reload();
@@ -93,7 +106,11 @@ export default function ThreadPage() {
     try {
       await api.deletePost(postId);
       message.success('已删除');
-      detail.reload();
+      if (posts.length <= 1 && page > 1) {
+        setSearchParams(page - 1 > 1 ? { page: String(page - 1) } : {});
+      } else {
+        detail.reload();
+      }
     } catch (error) {
       message.error(error instanceof ApiError ? error.message : '删除失败');
     }
@@ -208,6 +225,8 @@ export default function ThreadPage() {
                       <Space direction="vertical" size={8} style={{ width: '100%' }}>
                         <Input.TextArea
                           rows={5}
+                          showCount
+                          maxLength={20000}
                           value={editing.content}
                           onChange={(event) => setEditing({ id: post.id, content: event.target.value })}
                         />
@@ -272,6 +291,8 @@ export default function ThreadPage() {
                   </Space>
                   <Input.TextArea
                     rows={4}
+                    showCount
+                    maxLength={20000}
                     value={reply}
                     onChange={(event) => setReply(event.target.value)}
                     placeholder="支持 Markdown：**加粗**、`代码`、[链接](https://example.com)"
@@ -286,6 +307,8 @@ export default function ThreadPage() {
                   </Space>
                 </Space>
               )
+            ) : embedded ? (
+              <Text type="secondary">请在启动器右上角登录账号后再回复这个帖子。</Text>
             ) : (
               <Space>
                 <Text type="secondary">登录后可以回复这个帖子。</Text>
